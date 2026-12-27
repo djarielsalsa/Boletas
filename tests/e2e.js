@@ -3,11 +3,11 @@ const { chromium, devices } = require('playwright'), http = require('http'), fs 
 const { PDFDocument, degrees } = require('../vendor/pdf-lib.min.js')
 const root = path.join(__dirname, '..'), shots = process.argv[2], PASS = 'clave-de-prueba'
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
-let down = false
+let down = false, bump = false
 const server = http.createServer((q, s) => {
   if (down) return q.socket.destroy()
   const f = path.join(root, q.url === '/' ? 'index.html' : decodeURI(q.url.split('?')[0]))
-  fs.readFile(f, (e, b) => { s.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'text/plain' }); s.end(e ? '' : b) })
+  fs.readFile(f, (e, b) => { s.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'text/plain' }); s.end(e ? '' : bump && f.endsWith('sw.js') ? String(b).replace(/buchhaltung-[\d.]+/, 'buchhaltung-99') : b) })
 })
 const step = m => console.log('ok  ' + m)
 ;(async () => {
@@ -126,6 +126,8 @@ const step = m => console.log('ok  ' + m)
   await p.click('[data-act=draft-open]'); eq.equal(await p.inputValue('[data-s=name]'), 'Ohne Netz'); await p.click('text=Revisar y anotar'); await p.evaluate(() => { const b = document.querySelector('[data-act=issue]'); b.click(); b.click() }); await text(p, 'anotada en el libro'); await tab(p, 'Inicio')
   eq.equal(await p.locator('text=Borradores sin número').count(), 0); eq.equal(await p.locator('.list button:has-text("Ohne Netz")').count(), 1); step('vuelve internet: el borrador se emite una sola vez')
   await tab(p, 'Anotar'); await p.fill('[data-s=name]', 'A medias'); await p.click('text=Guardar como borrador'); await text(p, 'Borrador guardado'); await p.click('[data-act=draft-open]'); await p.click('text=Borrar este borrador'); await text(p, 'Borrador borrado'); eq.equal(await p.locator('[data-act=draft-open]').count(), 0); step('borrador incompleto: guardar y borrar')
+  eq.equal(await p.isVisible('#update'), false); bump = true; await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await p.waitForSelector('#update:not([hidden])'); if (shots) await p.screenshot({ path: path.join(shots, '11-actualizar.png') })
+  await p.click('#update button'); await p.fill('[name=pass]', PASS); await p.click('text=Entrar'); await text(p, 'Este mes'); eq.equal(await p.isVisible('#update'), false); eq.deepEqual(await p.evaluate(() => caches.keys()), ['buchhaltung-99']); step('la versión nueva avisa y se instala con un toque, sin perder datos')
 
   await tab(p, 'Gasto'); await p.click('[data-act=spend-area][data-v=Privado]'); await p.fill('[data-g=name]', 'Privatladen'); await p.fill('[data-g=c]', '12,34'); await p.fill('[data-g=text]', 'Privat'); await p.click('[data-act=spend-method][data-v=Überweisung]'); await p.click('text=Guardar gasto'); await text(p, 'Gasto guardado'); await shot(p, '12-privado')
   await tab(p, 'Libros'); await text(p, 'Gastos privados'); eq.equal(await p.locator('[data-act=book-tab]').count(), 2); eq.match(await p.textContent('.total .num'), /^12,34/); await p.click('[data-act=book-tab][data-v=Cierre]'); await text(p, 'Gastos sin comprobante'); await shot(p, '13-cierre-privado')
@@ -198,9 +200,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await now(p); eq.equal(fr().length, a1.length + 1); eq.ok(fr().includes(`FR-${year}-0170.pdf`))
   await m.reload(); await m.fill('[name=pass]', PASS); await m.click('text=Entrar'); await cloud(m); await tab(m, 'Libros'); await m.click('[data-act=book-tab][data-v=Libro]'); await save(m, () => m.click('[data-act=month-bills]')); await now(m); eq.equal(fr().length, a1.length + 1); step('cada boleta llega al Drive una sola vez, la haga quien la haga')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.18.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.19.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.18.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.19.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

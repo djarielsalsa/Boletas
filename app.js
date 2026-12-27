@@ -612,7 +612,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     ${linked() ? '' : `<div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>`}
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.18</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.19</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -922,4 +922,14 @@ setInterval(() => { if (document.visibilityState === 'visible') background() }, 
 let invite = location.hash.startsWith('#conectar=') ? location.hash : ''
 if (invite) history.replaceState(null, '', location.pathname)
 Store.open().then(x => lockScreen(x, invite && 'join')).catch(() => { $('lock').innerHTML = '<h1>Buchhaltung</h1><p>No se puede guardar en este navegador. Abrila en una ventana normal, no privada.</p>' })
-if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js')
+// La versión nueva se baja sola y espera a que se toque Actualizar, para no cortar algo a medio anotar.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').then(reg => {
+  let asked = false
+  const show = () => { $('update').hidden = !(reg.waiting && navigator.serviceWorker.controller) }
+  const watch = () => reg.installing?.addEventListener('statechange', show)
+  const look = () => { if (document.visibilityState === 'visible' && navigator.onLine) reg.update().catch(() => {}) }
+  reg.addEventListener('updatefound', watch); watch(); show()
+  $('update').querySelector('button').onclick = () => { asked = true; reg.waiting?.postMessage('actualizar') }
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (asked) location.reload() })
+  document.addEventListener('visibilitychange', look); setInterval(look, 3600000)
+}).catch(() => {})
