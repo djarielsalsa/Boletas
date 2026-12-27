@@ -145,23 +145,42 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Ajustes'); await p.check('[data-form=live] input'); await p.click('button:has-text("Pasar a boletas definitivas")'); await text(p, 'número definitivo'); await issue(p, 'Echt'); await text(p, 'FR-' + new Date().getFullYear() + '-0166 anotada')
   await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await shot(p, '8-definitivo'); step('definitivas: empiezan en 0166 y no cuentan las pruebas')
 
-  // Drive simulado: el código real de Apps Script se prueba en drive.test.js.
-  const got = []; let fault = false
-  await c1.route('https://script.google.com/**', x => { if (fault) return x.abort(); const q = JSON.parse(x.request().postData()); got.push(q); x.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(q.ping ? { ok: true, folders: ['Friseur', 'DJ'] } : { ok: true }) }) })
-  await c1.grantPermissions(['clipboard-read', 'clipboard-write']); await tab(p, 'Ajustes'); await p.click('summary:has-text("Guardar las boletas en el Drive")'); await shot(p, '15-drive'); await p.click('text=Copiar el código'); await text(p, 'Código copiado')
-  const code = await p.evaluate(() => navigator.clipboard.readText()), key = /KEY = '(\w{48})'/.exec(code)[1]
+  // El Drive como base: el código real de Apps Script corre contra un Drive de mentira.
+  let g = null, fault = false, lose = false
+  const URL2 = 'https://script.google.com/macros/s/AKtest/exec', drive = c => c.route('https://script.google.com/**', x => { if (fault) return x.abort(); const out = g.raw(x.request().postData()); if (lose && x.request().postData().includes('"op":"push"')) { lose = false; return x.abort() } x.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: out }) })
+  const cloud = async (x, t = /Guardado en el Drive/) => { await tab(x, 'Inicio'); await x.waitForFunction(r => new RegExp(r).test(document.querySelector('[data-cloud]')?.textContent), t.source) }
+  const now = async x => { await tab(x, 'Ajustes'); await x.click('text=Actualizar ahora'); await x.waitForFunction(() => /Guardado en el Drive|Sin conexión/.test(document.getElementById('toast').textContent)) }
+  await drive(c1); await c1.grantPermissions(['clipboard-read', 'clipboard-write']); await tab(p, 'Ajustes'); await p.click('summary:has-text("Conectar con el Drive")'); await shot(p, '15-drive'); await p.click('text=Copiar el código'); await text(p, 'Código copiado')
+  g = require('./fake-drive.js')(await p.evaluate(() => navigator.clipboard.readText()))
   await p.fill('[data-form=drive] [name=url]', 'https://example.com/exec'); await p.click('text="Conectar"'); await text(p, 'Esa dirección no sirve')
-  await p.fill('[data-form=drive] [name=url]', 'https://script.google.com/macros/s/AKtest/exec'); await p.click('text="Conectar"'); await text(p, 'Conectado con Friseur y DJ'); eq.equal(got.pop().key, key)
-  const echt = async () => { await tab(p, 'Inicio'); await p.click('.list button:has-text("Echt")') }
-  fault = true; await echt(); await save(p, () => p.click('[data-act=pdf]')); await text(p, 'Queda 1 boleta pendiente'); await echt(); await text(p, 'Falta guardarla en el Drive'); eq.match(errors.splice(0).join(), /^Failed to load resource/)
-  fault = false; await p.evaluate(() => dispatchEvent(new Event('online'))); await text(p, 'Boleta guardada en el Drive'); await echt(); await text(p, 'Guardada en el Drive.')
-  eq.equal(got.length, 1); eq.match(got[0].nr, /-0166$/); eq.equal(Buffer.from(got[0].pdf, 'base64').subarray(0, 5).toString(), '%PDF-'); await save(p, () => p.click('[data-act=pdf]'))
-  await issue(p, 'Drive Zwei'); await text(p, 'anotada en el libro'); await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await text(p, 'Boleta guardada en el Drive'); eq.equal(got.length, 2); eq.match(got[1].nr, /-0167$/)
-  await tab(p, 'Ajustes'); await text(p, 'Conectado.'); await shot(p, '16-drive-conectado'); step('Drive: conecta, reintenta al volver la señal y guarda cada boleta una sola vez')
+  await p.fill('[data-form=drive] [name=url]', URL2); await p.click('text="Conectar"'); await text(p, 'Conectado con 03.Friseur Rechnung'); await cloud(p); await now(p); await shot(p, '16-drive-conectado')
+  const year = new Date().getFullYear(), fr = () => g.paths(g.all[0]).map(x => path.basename(x)); eq.ok(!g.app().files.find(f => f.name === 'datos-cifrados.json').bytes.toString().includes('Muster')); eq.equal(g.tab('Buchhaltung ' + year, 'Friseur').length, 2)
+  step('Drive: conecta, sube los datos cifrados y escribe la planilla del año')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.13.html'))) {
+  await p.click('text=Copiar el enlace'); await text(p, 'Enlace copiado'); const invite = await p.evaluate(() => navigator.clipboard.readText()), hash = invite.slice(invite.indexOf('#'))
+  const pc = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true }); pc.setDefaultTimeout(8000); await drive(pc)
+  const m = await pc.newPage(); m.on('pageerror', e => errors.push(e.message)); m.on('dialog', d => d.accept()); await m.goto(url + hash); await text(m, 'mismos datos'); eq.equal(new URL(m.url()).hash, ''); await shot(m, '17-otro-aparato')
+  await m.fill('[name=pass]', 'mala-clave-xx'); await m.click('text="Conectar"'); await text(m, 'La clave no es correcta'); await m.fill('[name=pass]', PASS); await m.click('text="Conectar"'); await text(m, 'quedó conectado'); await cloud(m); eq.equal(await m.locator('.list button:has-text("Echt")').count(), 1)
+  eq.equal(await m.locator('text=Solo consulta').count(), 0); await shot(m, '18-computadora'); step('otro aparato: entra con el enlace y la misma clave y ve lo mismo')
+
+  await issue(m, 'Desde la Mac'); await text(m, `FR-${year}-0167 anotada`); await issue(p, 'Desde el iPhone'); await text(p, `FR-${year}-0168 anotada`); await now(m)
+  await Promise.all([issue(m, 'Juntos A'), issue(p, 'Juntos B')]); await Promise.all([text(m, 'anotada en el libro'), text(p, 'anotada en el libro')]); await now(p); await now(m); await now(p)
+  const nrs = async x => { await tab(x, 'Libros'); await x.click('[data-act=book-tab][data-v=Libro]'); return (await x.locator('.list button small:first-of-type').allTextContents()).map(t => t.match(/FR-\d+-\d+/)[0]).sort() }
+  const a1 = await nrs(p), a2 = await nrs(m); eq.deepEqual(a1, a2); eq.equal(new Set(a1).size, a1.length); eq.equal(a1.at(-1), `FR-${year}-0170`); step('dos aparatos anotan a la vez y no se repite ningún número')
+
+  lose = true; await issue(p, 'Respuesta perdida'); await text(p, 'quedó como borrador'); await now(p); await tab(p, 'Inicio'); eq.equal(await p.locator('text=Borradores sin número').count(), 0); eq.equal(await p.locator('.list button:has-text("Respuesta perdida")').count(), 1); step('si se pierde la respuesta del Drive, no se duplica ni se pierde')
+  errors.splice(0)
+  fault = true; const spendIt = async (x, n) => { await tab(x, 'Gasto'); await x.click('[data-act=spend-area][data-v=Friseur]'); await x.setInputFiles('[type=file]', { name: n + '.pdf', mimeType: 'application/pdf', buffer: receipt }); await text(x, 'Listo:'); await x.fill('[data-g=name]', n); await x.fill('[data-g=c]', '4,00'); await x.click('text=Guardar gasto'); await text(x, 'Gasto guardado') }
+  await spendIt(p, 'Sin Drive P'); await spendIt(m, 'Sin Drive M'); await cloud(p, /Sin conexión/); fault = false; await now(p); await now(m); await now(p); errors.splice(0)
+  await tab(p, 'Inicio'); eq.equal(await p.locator('.list button:has-text("Sin Drive")').count(), 2); await p.click('.list button:has-text("Sin Drive M")'); eq.deepEqual(fs.readFileSync(await save(p, () => p.click('text=Ver comprobante'))), receipt)
+  eq.equal(g.paths(g.app()).filter(x => x.startsWith('Gastos/Friseur/')).length, 2); eq.equal(g.tab('Buchhaltung ' + year, 'Ausgaben').length, 3); step('sin señal en los dos: después se junta todo, y el comprobante de uno se abre en el otro')
+
+  await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await now(p); eq.equal(fr().length, a1.length + 1); eq.ok(fr().includes(`FR-${year}-0170.pdf`))
+  await m.reload(); await m.fill('[name=pass]', PASS); await m.click('text=Entrar'); await cloud(m); await tab(m, 'Libros'); await m.click('[data-act=book-tab][data-v=Libro]'); await save(m, () => m.click('[data-act=month-bills]')); await now(m); eq.equal(fr().length, a1.length + 1); step('cada boleta llega al Drive una sola vez, la haga quien la haga')
+
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.14.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.13.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.14.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

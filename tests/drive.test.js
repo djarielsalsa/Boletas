@@ -1,34 +1,16 @@
 // Corre el código de Apps Script contra un Drive de mentira.
-const test = require('node:test'), eq = require('node:assert/strict'), vm = require('node:vm')
+const test = require('node:test'), eq = require('node:assert/strict')
 globalThis.crypto ??= require('node:crypto').webcrypto
 const Drive = require('../lib/drive.js')
-const iter = a => { let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] } }
-let ids = 0
-class Folder {
-  constructor(name) { this.name = name; this.id = 'id' + ++ids; this.dirs = []; this.files = [] }
-  getName() { return this.name } getId() { return this.id } isTrashed() { return !!this.trashed }
-  getFolders() { return iter(this.dirs) } createFolder(n) { const f = new Folder(n); this.dirs.push(f); return f }
-  getFilesByName(n) { return iter(this.files.filter(f => f.name === n)) }
-  createFile(b) { const f = { ...b, setDescription(d) { this.d = d }, getDescription() { return this.d } }; this.files.push(f); return f }
-}
-function world(tops = ['03.Friseur Rechnung', '02.Dj Rechnung ', 'Friseur Rechnung']) {
-  const mem = {}, all = tops.map(n => new Folder(n))
-  const ctx = {
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => mem[k] ?? null, setProperty: (k, v) => { mem[k] = v } }) },
-    DriveApp: { getFolderById: id => all.find(f => f.id === id), searchFolders: q => { const s = /contains "(.+?)"/.exec(q)[1].toLowerCase(); return iter(all.filter(f => f.name.toLowerCase().includes(s))) } },
-    Utilities: { base64Decode: s => Buffer.from(s, 'base64'), newBlob: (bytes, type, name) => ({ bytes, type, name }) },
-    ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ s, setMimeType() { return this } }) }
-  }
-  vm.createContext(ctx); vm.runInContext(Drive.script('clave'), ctx)
-  const post = q => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ key: 'clave', id: 'r1', pdf: 'JVBERi0x', issued: '2027-01-05', ...q }) } }).s)
-  const paths = (f, at = '') => [...f.files.map(x => at + x.name), ...f.dirs.flatMap(d => paths(d, at + d.name + '/'))]
-  return { all, post, paths }
+const fake = require('./fake-drive.js')
+function world(tops) {
+  const w = fake(Drive.script('clave'), tops)
+  return { ...w, post: q => JSON.parse(w.raw(JSON.stringify({ key: 'clave', id: 'r1', pdf: 'JVBERi0x', issued: '2027-01-05', ...q }))) }
 }
 test('Drive: usa las carpetas que ya existen, también con nombres escritos distinto', () => {
   const w = world(), [fr, dj] = w.all
   fr.createFolder('FR-2026-A.B.').createFolder('09.Septiembre 2026'); dj.createFolder('DAL-2025 ').createFolder('DJ 11.2025')
-  eq.deepEqual(w.post({ ping: true }), { ok: true, folders: ['03.Friseur Rechnung', '02.Dj Rechnung'] })
+  eq.deepEqual(w.post({ ping: true }), { ok: true, version: 2, folders: ['03.Friseur Rechnung', '02.Dj Rechnung'] })
   eq.deepEqual(w.post({ nr: 'FR-2026-0100', issued: '2026-09-02' }), { ok: true }); eq.deepEqual(w.post({ nr: 'DAL-2025-0009', issued: '2025-11-30' }), { ok: true })
   eq.deepEqual(w.paths(fr), ['FR-2026-A.B./09.Septiembre 2026/FR-2026-0100.pdf']); eq.deepEqual(w.paths(dj), ['DAL-2025 /DJ 11.2025/DAL-2025-0009.pdf'])
 })
@@ -49,4 +31,24 @@ test('Drive: rechaza clave mala, datos raros y carpeta dudosa', () => {
   for (const bad of [{ nr: '../FR-2027-0001' }, { nr: 'FR-2027-0001', issued: '2027-13-01' }, { nr: 'FR-2027-0001', pdf: 'PGh0bWw+' }]) eq.match(w.post(bad).error, /incompleta/)
   eq.match(world(['02.Dj Rechnung']).post({ nr: 'FR-2027-0001' }).error, /No encontré/); eq.match(world(['03.Friseur Rechnung', '04.Friseur Rechnung']).post({ nr: 'FR-2027-0001' }).error, /más de una/)
   eq.equal(Drive.valid('https://script.google.com/macros/s/AK_x-1/exec'), true); eq.equal(Drive.valid('https://evil.example/macros/s/a/exec'), false)
+})
+test('Drive: los datos solo se guardan sobre la última versión, con una copia por día', () => {
+  const w = world(), box = 'x'.repeat(60)
+  eq.deepEqual(w.post({ op: 'pull', rev: 0 }), { ok: true, rev: 0 }); eq.equal(w.post({ op: 'push', rev: 0, box }).rev, 1)
+  eq.deepEqual(w.post({ op: 'push', rev: 0, box }), { ok: true, conflict: true, rev: 1 }); eq.deepEqual(w.post({ op: 'pull', rev: 1 }), { ok: true, rev: 1 }); eq.equal(w.post({ op: 'pull', rev: 0 }).box, box)
+  w.post({ op: 'push', rev: 1, box }); eq.equal(w.post({ op: 'push', rev: 2, box }).rev, 3)
+  eq.equal(w.paths(w.app()).filter(p => p.startsWith('Copias/datos-')).length, 1); eq.match(w.post({ op: 'push', rev: 3, box: '' }).error, /incompletos/)
+})
+test('Drive: comprobantes en su carpeta, sin repetir, y solo se leen los de la app', () => {
+  const w = world(), q = { op: 'put', id: 'g1', a: 'DJ', d: '2026-12-10', name: 'Laden: 4/5.pdf', type: 'application/pdf', body: Buffer.from('hola').toString('base64') }
+  const { file } = w.post(q); eq.equal(w.post(q).file, file); eq.deepEqual(w.paths(w.app()), ['Gastos/Eventos/2026/12/Laden  4 5.pdf'])
+  eq.equal(Buffer.from(w.post({ op: 'get', id: 'g1', file }).body, 'base64').toString(), 'hola')
+  eq.match(w.post({ op: 'get', id: 'otro', file }).error, /no es de la app/); eq.match(w.post({ ...q, type: 'text/html' }).error, /incompleto/)
+})
+test('Drive: la planilla lleva fechas y números de verdad y neutraliza fórmulas', () => {
+  const w = world(), tabs = [{ name: 'Friseur', money: [2], rows: [['Nr.', '€', 'Datum'], ['=HYPERLINK("x")', 12.5, '2026-12-10']] }, { name: 'DJ-Events', money: [], rows: [['Nr.']] }]
+  w.post({ op: 'sheet', year: '2026', rev: 5, tabs }); const r = w.tab('Buchhaltung 2026', 'Friseur')[1]
+  eq.equal(r[0], '\'=HYPERLINK("x")'); eq.equal(r[1], 12.5); eq.equal(r[2].getMonth(), 11)
+  w.post({ op: 'sheet', year: '2026', rev: 4, tabs: [{ ...tabs[0], rows: [['vieja']], money: [] }] }); eq.equal(w.tab('Buchhaltung 2026', 'Friseur').length, 2)
+  w.post({ op: 'sheet', year: '2026', rev: 6, tabs }); eq.equal(w.paths(w.app()).length, 1); eq.equal(w.book('Buchhaltung 2026').tabs.length, 2)
 })

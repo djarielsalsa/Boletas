@@ -1,11 +1,16 @@
 # Buchhaltung: plan y estado
 
-Versión 0.13. Cada boleta se guarda sola en el Drive, por área, año y mes. Boletas de Friseur y Eventos con los diseños propios. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
+Versión 0.14. El Drive es la base: iPhone, Mac y Windows trabajan con los mismos datos. Cada boleta se guarda sola en el Drive, por área, año y mes. Boletas de Friseur y Eventos con los diseños propios. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
 
 ## Cómo funciona
 
 - Se anota una sola vez en el libro, por voz o tocando. Cada línea recibe su número FR o DAL, como en la planilla, y su boleta se puede hacer en ese momento, después o todas juntas a fin de mes.
-- El teléfono es el único que hace boletas, así los números no se repiten. La computadora abre una copia y queda como consulta.
+- El Drive es la base. Cada aparato conectado (iPhone, Mac, Windows) tiene una copia completa, trabaja sin internet y se pone al día solo: al abrir, después de cada cambio, al volver la señal y cada minuto.
+- La misma app web se instala en los tres. Un aparato nuevo entra con un enlace y la clave de siempre.
+- Los números se confirman en el Drive antes de darlos: se acepta un cambio solo si parte de la última versión de los datos, así dos aparatos no repiten número. Sin señal queda borrador.
+- Si dos aparatos cambian cosas distintas sin señal, se junta todo. Si cambian el mismo dato, queda el del último que se conecta.
+- En "Buchhaltung App" del Drive quedan los datos cifrados con una copia por día (60 días), los comprobantes por área, año y mes, y la planilla `Buchhaltung AAAA`, que la app escribe entera cada vez. La planilla propia de Ari no se toca.
+- Un aparato sin conectar funciona como antes: uno solo hace boletas y los demás consultan.
 - El número se asigna solo con internet, al emitir. Sin señal queda un borrador sin número, que no cuenta en caja ni libros. Anular también necesita internet, porque la Stornorechnung lleva número.
 - Friseur y Eventos (DJ y clases de baile) van separados: series `FR-AAAA-NNNN` y `DAL-AAAA-NNNN`, caja y banco propios. Privado es una tercera área: solo gastos, sin boletas ni caja.
 - Al cobrar en efectivo no se muestra ni se genera nada para el cliente. La boleta queda guardada y su PDF se puede sacar cuando haga falta.
@@ -26,7 +31,7 @@ Versión 0.13. Cada boleta se guarda sola en el Drive, por área, año y mes. Bo
 | 3c. Paquete del mes | Un PDF con libros, boletas y comprobantes (fotos y PDF) | Programado y probado en navegador |
 | 4. Teléfono | Publicar, instalar en el iPhone, probar cámara, compartir e imprimir | Falta |
 | 5a. Boletas en Drive | PDF por área, año y mes con Apps Script | Programado y probado con un Drive simulado |
-| 5b. Numeración y copia | Servicio único que asigna los números, planilla nueva como copia, comprobantes de gastos en Drive | Falta |
+| 5b. Drive como base | Varios aparatos, números sin repetir, planilla del año, comprobantes | Programado y probado con un Drive simulado |
 | 6. Banco | Leer los extractos de las tres áreas y proponer coincidencias | Falta |
 | 7. Correos y calendario | Traer las facturas de los proveedores cargados, citas de solo lectura | Falta |
 
@@ -38,11 +43,10 @@ Versión 0.13. Cada boleta se guarda sola en el Drive, por área, año y mes. Bo
 - Formato de Kasse y Bank, y lista de Gegenkonto.
 - Cómo conservar los originales (GoBD) y las E-Rechnungen recibidas.
 
-## Límites de la 0.13
+## Límites de la 0.14
 
-- El número todavía lo calcula el teléfono: la app comprueba que haya internet, pero no hay un servicio que lo asigne. Por eso sigue valiendo un solo aparato que emite.
 - La dirección de Apps Script se puede abrir desde cualquier lado; sin la clave que genera la app no hace nada. La clave va cifrada en la app y dentro de la copia de seguridad.
-- No hay sincronización: hay que guardar una copia cifrada. La app avisa si pasan 7 días.
+- Todavía no se probó con el Drive real ni con aparatos reales. La planilla y los comprobantes quedan legibles en el Drive; los datos de la app, cifrados.
 - Una boleta a medio escribir se pierde si se cierra la app sin tocar "Guardar como borrador".
 - Un PDF dañado o con contraseña no entra en el paquete: queda una hoja que lo avisa.
 - La voz la pasa a texto el navegador o el teclado del iPhone, no la app: según el aparato, el audio puede ir a Apple o a Google. En la app instalada en el iPhone se dicta con el micrófono del teclado, porque ahí el navegador no deja escuchar directamente.
