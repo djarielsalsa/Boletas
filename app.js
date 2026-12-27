@@ -7,7 +7,7 @@ const uid = () => crypto.randomUUID()
 const fresh = () => ({ entries: [], drafts: [], events: [], settings: { live: false, start: {}, catalog: Core.CATALOG, products: '', target: Core.TARGET, sender: { Friseur: {}, DJ: {} }, cash: { Friseur: 0, DJ: 0 }, lastBackup: '' } })
 
 let data, area = 'Friseur', tab = 'home', month = today().slice(0, 7), readOnly = false, busy = false
-let sale = null, spend = null, supplier = null, book = 'Caja', move = 'Einlage', timer
+let pack = null, sale = null, spend = null, supplier = null, book = 'Caja', move = 'Einlage', timer
 
 // DJ es la clave interna de la serie DAL; en pantalla se llama Eventos (incluye las clases de baile).
 const LABEL = { DJ: 'Eventos' }, label = a => LABEL[a] || a
@@ -249,10 +249,10 @@ function closeView(a) {
   const c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), toPrint = rows().filter(r => r.a === a && r.d.startsWith(month) && printable(r) && !r.printed), own = toPrint.filter(r => r.kind === 'sale')
   const book = (name, list, info) => `<div class="box"><h2>${name}</h2><p>${list.length ? `${list.length} ${list.length === 1 ? 'movimiento' : 'movimientos'}` : 'Keine Buchungen'}<br><small>${info}</small></p><div class="row"><button class="grow" data-act="book" data-v="${name}">PDF</button><button class="grow" data-act="csv" data-v="${name}">CSV</button></div></div>`
   const diary = Core.journal(rows(), a, month)
-  return `<div class="box"><h2>Todo junto para el Steuerberater</h2><p><small>Un PDF del mes con Friseur, Eventos y Privado. Las boletas y los comprobantes van aparte.</small></p><button class="main wide" data-act="package">PDF del mes</button></div>
+  return `${packBox()}
     ${a === 'Privado' ? book('Journal', diary.list, `Gastos privados: ${euro(diary.out)}`) : `${c.negative ? '<div class="note">La caja queda en negativo. Falta un ingreso o el saldo inicial en Ajustes.</div>' : ''}
     ${book('Kasse', c.kasse, `Empieza con ${euro(c.opening)} y termina con ${euro(c.end)}`)}${book('Bank', c.bank, `${data.settings.sender[a]?.bank ? esc(data.settings.sender[a].bank) + '. ' : ''}Ordenado por fecha de pago. Todavía no se compara con el extracto.`)}`}
-    ${toPrint.length ? `<h2>Para imprimir</h2>${own.length ? `<button class="main wide" data-act="print-all">Boletas en hoja doble (${own.length})</button><p></p>` : ''}<div class="list">${toPrint.map(rowButton).join('')}</div>` : ''}
+    ${toPrint.length ? `<details><summary>Imprimir por separado</summary>${own.length ? `<button class="main wide" data-act="print-all">Boletas en hoja doble (${own.length})</button><p></p>` : ''}<div class="list">${toPrint.map(rowButton).join('')}</div></details>` : ''}
     ${c.owed.length ? `<h2>Falta pagar</h2><div class="list">${c.owed.map(rowButton).join('')}</div>` : ''}
     ${c.noReceipt.length ? `<h2>Gastos sin comprobante</h2><div class="list">${c.noReceipt.map(rowButton).join('')}</div>` : ''}
     ${c.open.length ? `<h2>Falta cobrar</h2><div class="list">${c.open.map(rowButton).join('')}</div>` : ''}`
@@ -274,7 +274,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     <div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.4</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.5</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -294,7 +294,10 @@ const acts = {
     const d = draft()
     if (!await online()) return keepDraft('Sin internet: quedó como borrador, sin número. Emitila cuando vuelva la señal.')
     const r = await commit(x => `Boleta ${x.nr} · ${euro(total(x))}`, n => Core.issue(n, d))
-    sale = null; area = r.a; month = r.d.slice(0, 7); tab = 'home'; render(); detail(r.id); toast(`Boleta ${r.nr} guardada.`)
+    sale = null; area = r.a; month = r.d.slice(0, 7); go('home')
+    // En efectivo no se muestra nada. Una transferencia sí: hace falta la boleta para que el cliente pague.
+    if (r.method !== 'Bar') detail(r.id)
+    toast(`Boleta ${r.nr} guardada.`)
   },
   'draft-save': () => keepDraft('Borrador guardado.'),
   'draft-open': b => {
@@ -308,15 +311,14 @@ const acts = {
     const { id, name } = sale
     await commit(`Borrador borrado: ${name.trim() || 'sin nombre'}`, n => Core.dropDraft(n, id)); sale = null; go('home'); toast('Borrador borrado.')
   },
-  package: () => {
-    const [y, m] = month.split('-'), sub = isTest() ? 'TEST – Entwurf' : 'Alle Beträge in EUR', all = rows()
-    const list = ['Friseur', 'DJ'].flatMap(a => {
-      const c = Core.closing(all, a, month, data.settings.cash[a] || 0)
-      return ['Kasse', 'Bank'].map(k => ({ title: bookTitle(k, a), sub, rows: Core.closingRows(c, k) })).concat({ title: bookTitle('Journal', a), sub, rows: Core.journalRows(Core.journal(all, a, month)) })
-    })
-    list.push({ title: bookTitle('Journal', 'Privado'), sub, rows: Core.journalRows(Core.journal(all, 'Privado', month)) })
-    return deliver(Pdf.books(list), `${isTest() ? 'TEST-' : ''}Steuerberater-${y}-${m}.pdf`)
+  // En dos toques: el iPhone solo deja compartir justo después de tocar, y armar el PDF puede tardar.
+  package: async () => {
+    const list = packParts(), title = `Unterlagen ${month.slice(5)}/${month.slice(0, 4)}`
+    const r = await Pack.build(list, (isTest() ? 'TEST – Entwurf · ' : '') + title, (n, of) => toast(`Armando el paquete: ${n} de ${of}`))
+    pack = { ...r, month, data, name: `${isTest() ? 'TEST-' : ''}Steuerberater-${month}.pdf` }
+    render(); toast('Paquete listo. Tocá "Abrir para imprimir o enviar".')
   },
+  'package-send': () => deliver(pack.blob, pack.name),
   pdf: b => { const r = find(b.dataset.id); return deliver(Pdf.single(r), r.nr + '.pdf') },
   sheet: b => { const p = [find(b.dataset.id), find($('pair').value)].sort((x, y) => x.nr.localeCompare(y.nr)); return deliver(Pdf.sheet(p), p.map(x => x.nr).join('_') + '.pdf') },
   receipt: async b => { const r = find(b.dataset.id); await deliver(await Store.file(r.file), r.fileName) },
@@ -345,7 +347,33 @@ const acts = {
     await Store.setRole(readOnly ? 'emite' : 'consulta'); readOnly = !readOnly; render()
   }
 }
-const bookTitle = (name, a) => `${name} ${{ DJ: 'DJ/Events', Privado: 'Privat' }[a] || a} ${month.slice(5)}/${month.slice(0, 4)}`
+const areaDe = a => ({ DJ: 'DJ/Events', Privado: 'Privat' })[a] || a
+const bookTitle = (name, a) => `${name} ${areaDe(a)} ${month.slice(5)}/${month.slice(0, 4)}`
+const ORDER = ['Friseur', 'DJ', 'Privado']
+function packParts() {
+  const all = rows(), sub = isTest() ? 'TEST – Entwurf' : 'Alle Beträge in EUR', parts = [], sections = []
+  for (const a of ORDER) {
+    const own = a === 'Privado', c = Core.closing(all, a, month, data.settings.cash[a] || 0), j = Core.journal(all, a, month), m = Core.monthly(all, a, month), book = (k, list) => ({ title: bookTitle(k, a), sub, rows: list })
+    const books = own ? [] : [book('Kasse', Core.closingRows(c, 'Kasse')), book('Bank', Core.closingRows(c, 'Bank'))]
+    parts.push({ blob: Pdf.books([...books, book('Journal', Core.journalRows(j))]) })
+    if (m.sales.length) parts.push({ blob: Pdf.sheet(m.sales) })
+    for (const r of m.costs) if (r.file) parts.push({ r, title: ['Beleg ' + areaDe(a), de(r.d), r.name, r.items[0].t, euro(total(r)), r.ref && 'Nr. ' + r.ref].filter(Boolean).join(' · '), load: () => Store.file(r.file) })
+    const lines = own ? [`Ausgaben: ${euro(j.out)}`] : [`Kasse: Anfang ${euro(c.opening)}, Ende ${euro(c.end)}`, `Einnahmen: ${euro(j.income)} · Ausgaben: ${euro(j.out)}`, `Rechnungen: ${m.sales.length + m.imported.length}`]
+    lines.push(`Ausgabenbelege: ${m.costs.length - m.missing.length} von ${m.costs.length}`)
+    if (m.imported.length) lines.push(`Rechnungen als separates PDF (nicht enthalten): ${m.imported.map(r => r.nr).join(', ')}`)
+    for (const r of m.missing) lines.push(`Beleg fehlt: ${de(r.d)}, ${r.name}, ${euro(total(r))}`)
+    if (c.negative && !own) lines.push('Achtung: Kassenbestand zeitweise negativ.')
+    sections.push([areaDe(a), ...lines])
+  }
+  return [{ blob: Pdf.cover(`Unterlagen ${month.slice(5)}/${month.slice(0, 4)}`, `${sub} · erstellt am ${de(today())}`, sections) }, ...parts]
+}
+function packBox() {
+  const all = rows(), m = ORDER.map(a => Core.monthly(all, a, month)), n = k => Core.sum(m.map(x => x[k].length)), ready = pack && pack.month === month && pack.data === data
+  const warn = [n('missing') && `${n('missing')} ${n('missing') === 1 ? 'gasto no tiene' : 'gastos no tienen'} comprobante`, n('imported') && `${n('imported')} ${n('imported') === 1 ? 'boleta traída' : 'boletas traídas'} de la planilla: su PDF está en Drive y no entra`, drafts().length && `${drafts().length} ${drafts().length === 1 ? 'borrador' : 'borradores'} sin emitir`].filter(Boolean)
+  return `<div class="box"><h2>Paquete del mes para el Steuerberater</h2><p><small>Un solo PDF con Friseur, Eventos y Privado: caja, banco, libro diario, ${n('sales')} ${n('sales') === 1 ? 'boleta' : 'boletas'} y ${n('costs')} ${n('costs') === 1 ? 'gasto' : 'gastos'} con sus comprobantes.</small></p>
+    ${warn.length ? `<div class="note">Antes de entregarlo: ${warn.join('. ')}.</div>` : ''}
+    ${ready ? `<p class="ok">Listo: ${pack.pages} páginas.</p>${pack.failed.length ? `<div class="note">No pude incluir ${pack.failed.map(x => esc(x.r.name)).join(', ')}. Imprimí ese comprobante aparte.</div>` : ''}<button class="main wide" data-act="package-send">Abrir para imprimir o enviar</button>` : '<button class="main wide" data-act="package">Preparar paquete</button>'}</div>`
+}
 function exportBook(name, type) {
   const a = area, c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), diary = name === 'Journal', list = diary ? Core.journalRows(Core.journal(rows(), a, month)) : Core.closingRows(c, name)
   const file = `${isTest() ? 'TEST-' : ''}${a}-${month}-${name}`
