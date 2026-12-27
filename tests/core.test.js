@@ -141,5 +141,7 @@ test('combos de dama: palabras, dictado y lo que no se adivina', () => {
   for (const t of ['combo 1 dama', 'Combo 1 mujer', 'combo 1 da frau', 'combo1', 'Combo uno, Frau', 'combo dama corto', 'Kombi 1 Damen']) eq.deepEqual(p(t), [[1, 4000, true]], t)
   eq.deepEqual(['combo 2, frauen', 'combo tres mujer', 'combo frau extra largo'].map(t => p(t)[0][1]), [4500, 5000, 6000])
   eq.deepEqual(p('2 combo 1 dama + ks'), [[2, 4000, true], [1, 1500, true]]); eq.deepEqual(p('combo 1 dama y combo 3 mujer').map(x => x[1]), [4000, 5000])
-  for (const t of ['combo 1 herren', 'combo 5 dama', 'combo dama', 'combo 1 2 dama']) eq.equal(p(t)[0][2], false, t)
+  for (const t of ['combo hombre', 'combo de hombre', 'Combo 1 Herren', 'combo Herr', 'combo mann']) eq.deepEqual(C.parseCodes(t, cat).map(i => [i.t, i.u]), [['Waschen, Herrenschnitt & Styling', 2700]], t)
+  eq.deepEqual(['combo de mujer', 'combo mujer melena', 'combo 2'].map(t => p(t)[0][1]), [4000, 4500, 4500])
+  for (const t of ['combo 2 hombre', 'combo 5 dama', 'combo', 'combo niño', 'combo hombre mujer', 'combo 1 2 dama']) eq.equal(p(t)[0][2], false, t)
 })

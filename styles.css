@@ -41,3 +41,4 @@ details{margin:12px 0}summary{cursor:pointer;padding:10px 0;font-weight:600}
 @media (min-width:800px){#tabs{max-width:760px;margin:auto;border:1px solid var(--line);border-bottom:0;border-radius:14px 14px 0 0}}
 .pick{max-height:264px;overflow-y:auto;margin:-6px 0 12px}.pick p{padding:4px 14px}
 .tiers{grid-column:1/-1;display:flex;gap:6px}.item .tiers button{flex:1;min-height:44px;padding:4px}.tiers [aria-pressed=true]{background:var(--main);color:var(--on)}.tiers [aria-pressed=true] small{color:inherit}
+.mic{min-height:56px;margin:0 0 6px}.mic[aria-pressed=true]{background:var(--bad);color:var(--card)}#understood p{margin:4px 0}

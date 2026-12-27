@@ -117,6 +117,7 @@ function draftList() {
 const newSale = () => ({ id: uid(), step: 'edit', a: area === 'DJ' ? 'DJ' : 'Friseur', name: '', addr: '', d: today(), method: 'Bar', items: [], codes: '' })
 // Un archivo creado antes de los combos los recibe solo, hasta que se guarden los Ajustes.
 const catalogText = () => (data.settings.combos ? '' : Core.COMBOS + '\n') + data.settings.catalog
+const CHIP = { combo1: 'Mujer 1 corto', combo2: 'Mujer 2 melena', combo3: 'Mujer 3 largo', combo4: 'Mujer 4 extra largo', 'w+hs+st': 'Combo hombre' }
 const catalog = () => Core.parseList(catalogText())
 const products = () => Core.parseList(data.settings.products || '')
 // La lista de Ajustes y, detrás, lo que ya se vendió alguna vez y no está en ella.
@@ -136,17 +137,65 @@ function showProducts() {
 const unit = u => u == null ? '' : Core.plain(u).replace(',00', '')
 const addItem = i => sale.items.push({ qt: Core.qtyText(i.q), t: i.t, ut: unit(i.u), hint: i.hint || '', tiers: i.tiers || [], k: i.k || '', known: i.known !== false })
 
+/* ---------- Voz ---------- */
+// La app instalada en el iPhone no puede escuchar por sí misma; ahí se usa el micrófono del teclado.
+const Listener = window.SpeechRecognition || window.webkitSpeechRecognition
+const canListen = () => !!Listener && !(navigator.standalone || matchMedia('(display-mode: standalone)').matches)
+let ear = null, deaf = false
+const understand = text => Voice.parse(text, catalog(), offers(), [...new Set(data.entries.filter(r => r.kind === 'sale').map(r => r.name))], sale.a)
+function voicePreview() {
+  const text = $('heard').value.trim(), r = understand(text)
+  $('understood').innerHTML = !text ? '' : [r.name && `Cliente: ${r.name}`, ...r.items.map(i => `${Core.qtyText(i.q)} × ${i.t}: ${i.u == null ? 'falta el precio' : euro(i.u)}`), r.method && `Pago: ${r.method}`].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('') + (r.unknown.length ? `<p class="bad">No entendí: ${esc(r.unknown.join(', '))}</p>` : '')
+}
+function voiceState(on) {
+  $('mic').textContent = on ? 'Escuchando… tocá para terminar' : '🎤 Dictar la boleta'; $('mic').setAttribute('aria-pressed', on)
+}
+function voiceKeyboard(why) {
+  $('voice').hidden = false; $('voice-help').textContent = `${why}Tocá el micrófono del teclado y hablá. Después tocá "Poner en la boleta".`; $('heard').focus()
+}
+function voiceApply() {
+  const text = $('heard').value.trim()
+  if (!text) throw Error('No escuché nada. Probá otra vez.')
+  const r = understand(text)
+  if (!r.items.length && !r.name && !r.method) throw Error('No reconocí ningún servicio. Probá, por ejemplo: "combo 2 mujer y color 60".')
+  sale.a = r.area; if (r.name) { sale.name = r.name; knownAddress() }
+  if (r.method) sale.method = r.method
+  r.items.forEach(addItem); render()
+  const miss = r.items.filter(i => i.u == null).map(i => i.t)
+  toast([r.unknown.length && `No entendí: ${r.unknown.join(', ')}.`, miss.length && `Falta el precio de ${miss.join(', ')}.`].filter(Boolean).join(' ') || 'Listo. Revisá antes de emitir.')
+}
+function listen() {
+  if (ear) return ear.stop()
+  if (deaf || !canListen()) return voiceKeyboard('')
+  const me = ear = new Listener(), box = $('heard')
+  let refused = false
+  me.lang = localStorage.getItem('voz') === 'Deutsch' ? 'de-DE' : 'es-ES'; me.interimResults = true; me.continuous = true
+  $('voice').hidden = false; $('voice-help').textContent = 'Por ejemplo: "cliente Ana, combo 2 mujer y color 60, efectivo".'; box.value = ''; voicePreview(); voiceState(true)
+  me.onresult = e => { if (!box.isConnected) return me.abort(); box.value = Array.from(e.results, r => r[0].transcript.trim()).join(' '); voicePreview() }
+  me.onerror = e => { if (!['no-speech', 'aborted'].includes(e.error)) { refused = true; deaf = e.error !== 'network' } }
+  me.onend = () => {
+    ear = null
+    if (!box.isConnected) return
+    voiceState(false)
+    if (refused && !box.value.trim()) return voiceKeyboard('El navegador no me deja escuchar. ')
+    setTimeout(() => once(async () => voiceApply()))
+  }
+  try { me.start() } catch { ear = null; deaf = true; voiceState(false); voiceKeyboard('El navegador no me deja escuchar. ') }
+}
+
 function saleView() {
   if (!sale) sale = newSale()
   if (sale.step === 'review') return reviewView()
   const names = [...new Map(data.entries.filter(r => r.kind === 'sale' && r.a === sale.a).map(r => [r.name.toLowerCase(), r.name])).values()]
   return `<h1>Nueva boleta</h1>${seg('sale-area', sale.a, ['Friseur', 'DJ'])}
+    <button type="button" id="mic" class="wide mic" data-act="voice" aria-pressed="false">🎤 Dictar la boleta</button>
+    <div id="voice" class="box" hidden>${canListen() ? seg('voice-lang', localStorage.getItem('voz') || 'Español', ['Español', 'Deutsch']) : ''}<p id="voice-help" class="soft"></p><textarea id="heard" aria-label="Lo que dijiste" rows="2"></textarea><div id="understood"></div><button type="button" class="main wide" data-act="voice-apply">Poner en la boleta</button></div>
     <form data-form="review" autocomplete="off">
     <label>Cliente<input data-s="name" value="${esc(sale.name)}" list="clients" maxlength="80"></label><datalist id="clients">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     ${sale.a === 'DJ' ? `<label>Dirección del cliente<textarea data-s="addr" maxlength="200">${esc(sale.addr)}</textarea></label>` : `<details${sale.addr ? ' open' : ''}><summary>Agregar dirección</summary><textarea data-s="addr" aria-label="Dirección del cliente" maxlength="200">${esc(sale.addr)}</textarea></details>`}
     <label>Fecha del servicio<input type="date" data-s="d" value="${sale.d}" max="${today()}"></label>
-    ${sale.a === 'Friseur' ? `<h2>Servicios</h2><div class="chips">${catalog().map((s, i) => `<button type="button" data-act="service" data-i="${i}">${esc(s.code)}</button>`).join('')}</div>
-    <div class="row"><input class="grow" aria-label="Escribir códigos" placeholder="combo 1 dama, fb+kur" data-s="codes" value="${esc(sale.codes)}" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" data-act="codes">Agregar</button></div>
+    ${sale.a === 'Friseur' ? `<h2>Servicios</h2><div class="chips">${catalog().map((s, i) => ({ s, i })).sort((a, b) => !!CHIP[b.s.code] - !!CHIP[a.s.code]).map(({ s, i }) => `<button type="button" data-act="service" data-i="${i}">${esc(CHIP[s.code] || s.code)}</button>`).join('')}</div>
+    <div class="row"><input class="grow" aria-label="Escribir códigos" placeholder="combo 1 mujer, fb+kur" data-s="codes" value="${esc(sale.codes)}" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" data-act="codes">Agregar</button></div>
     <label>Producto<input id="product" placeholder="Tocá o escribí el nombre" maxlength="60" autocorrect="off" spellcheck="false" enterkeyhint="done"></label><div id="product-list" class="list pick" hidden></div>` : '<h2>Detalle</h2>'}
     <div id="items">${sale.items.map(itemRow).join('')}</div>
     <button type="button" class="wide" data-act="blank">Agregar otro renglón</button>
@@ -160,6 +209,12 @@ function formTotal(form) {
   let c = 0
   for (const i of form.items) try { c += Core.lineTotal({ q: Core.quantity(i.qt), u: Core.priceOf(i.ut, i.tiers) }) } catch {}
   return c
+}
+// Cliente conocido: recupera su dirección si todavía no hay una.
+function knownAddress() {
+  const old = !sale.addr && data.entries.findLast(r => r.kind === 'sale' && r.a === sale.a && r.addr && r.name.toLowerCase() === sale.name.trim().toLowerCase())
+  if (old) sale.addr = old.addr
+  return !!old
 }
 const totals = () => { $('sum').textContent = euro(formTotal(sale)) }
 const started = () => sale && (sale.name.trim() || sale.codes.trim() || sale.items.length)
@@ -289,7 +344,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     <div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.7</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.8</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -301,6 +356,9 @@ const acts = {
   'sale-area': b => { sale.a = b.dataset.v; render() },
   method: b => { sale.method = b.dataset.v; render() },
   service: b => { const s = catalog()[b.dataset.i]; addItem({ q: 100, t: s.name, u: s.u, hint: s.hint, tiers: s.tiers }); render() },
+  voice: () => listen(),
+  'voice-apply': () => { if (ear) ear.stop(); else voiceApply() },
+  'voice-lang': b => { localStorage.setItem('voz', b.dataset.v); document.querySelectorAll('[data-act=voice-lang]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (ear) { ear.onend = null; ear.abort(); ear = null; listen() } },
   tier: b => { const i = sale.items[b.dataset.i]; i.ut = unit(i.tiers[b.dataset.k]); render() },
   product: b => { const p = found[b.dataset.i]; addItem({ q: 100, t: p.name, u: p.u, k: 'p' }); render() },
   'product-new': () => { addItem({ q: 100, t: $('product').value.trim(), u: null, k: 'p' }); render() },
@@ -501,11 +559,7 @@ document.addEventListener('input', e => {
   const { s, g, n, f } = e.target.dataset, v = e.target.value
   if (s) {
     sale[s] = v
-    // Cliente conocido: recupera su dirección si todavía no hay una.
-    if (s === 'name' && !sale.addr) {
-      const old = data.entries.findLast(r => r.kind === 'sale' && r.a === sale.a && r.addr && r.name.toLowerCase() === v.trim().toLowerCase())
-      if (old) { sale.addr = old.addr; const t = document.querySelector('[data-s=addr]'); t.value = old.addr; if (t.closest('details')) t.closest('details').open = true }
-    }
+    if (s === 'name' && knownAddress()) { const t = document.querySelector('[data-s=addr]'); t.value = sale.addr; if (t.closest('details')) t.closest('details').open = true }
   }
   if (g) {
     spend[g] = g === 'unpaid' ? e.target.checked : v
@@ -519,7 +573,7 @@ document.addEventListener('input', e => {
   if (n) { sale.items[n][f] = f === 'k' ? e.target.checked ? 'p' : '' : v; totals() }
 })
 document.addEventListener('focusin', e => { if (e.target.id === 'product') showProducts(); else if ($('product-list') && !e.target.closest('#product-list')) $('product-list').hidden = true })
-document.addEventListener('input', e => { if (e.target.id === 'product') showProducts() })
+document.addEventListener('input', e => { if (e.target.id === 'product') showProducts(); if (e.target.id === 'heard') voicePreview() })
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'product') { e.preventDefault(); $('product-list').querySelector('button')?.click() } })
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.s === 'codes') { e.preventDefault(); once(async () => acts.codes()) } })
 

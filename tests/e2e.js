@@ -13,7 +13,7 @@ const step = m => console.log('ok  ' + m)
 ;(async () => {
   await new Promise(r => server.listen(0, r))
   const url = `http://localhost:${server.address().port}/`, browser = await chromium.launch(), errors = []
-  const phone = async () => { const c = await browser.newContext({ ...devices['iPhone 14'], acceptDownloads: true }); c.setDefaultTimeout(8000); await c.addInitScript(() => { navigator.canShare = () => false }); return c }
+  const phone = async () => { const c = await browser.newContext({ ...devices['iPhone 14'], acceptDownloads: true }); c.setDefaultTimeout(8000); await c.addInitScript(() => { navigator.canShare = () => false; window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.ear1 = this } stop() { this.onend?.() } abort() { this.onend?.() } } }); return c }
   const page = async c => { const p = await c.newPage(); p.on('pageerror', e => errors.push(e.message)); p.on('console', m => m.type() === 'error' && errors.push(m.text())); p.on('dialog', d => d.accept()); await p.goto(url); return p }
   const shot = async (p, n) => shots && p.screenshot({ path: path.join(shots, n + '.png'), fullPage: true })
   const save = async (p, act) => { const [d] = await Promise.all([p.waitForEvent('download'), act()]); const f = path.join(shots || fs.mkdtempSync(path.join(require('os').tmpdir(), 'b-')), d.suggestedFilename()); await d.saveAs(f); return f }
@@ -72,9 +72,17 @@ const step = m => console.log('ok  ' + m)
   await p.fill('#product', 'Bürste'); await p.keyboard.press('Enter'); eq.equal(await p.locator('.item').count(), 3); eq.equal(await p.locator('[data-f=k]').last().isChecked(), true)
   for (let i = 0; i < 3; i++) await p.click('[data-act=remove] >> nth=0'); step('Damenschnitt: 1, 2, 3 y 4 ponen 40, 45, 50 y 60; otro número es el precio')
 
+  await shot(p, '0-botones'); await p.click('[data-act=service]:text-is("Combo hombre")'); eq.match(await p.textContent('#sum'), /^27,00/); await p.click('[data-act=remove]')
   await p.fill('[data-s=codes]', 'Combo 2, frau'); await p.click('[data-act=codes]'); eq.match(await p.inputValue('[data-f=t]'), /Föhnen – mittellang$/); eq.match(await p.textContent('#sum'), /^45,00/); await p.click('[data-act=remove]')
   await p.fill('[data-s=name]', 'Kundin'); await p.fill('[data-s=codes]', 'combo 4 da frau'); await p.click('text=Revisar boleta'); await text(p, 'extra lang'); await text(p, '60,00 €'); await shot(p, '0-combo'); await p.click('text=Corregir'); await p.click('[data-act=remove]'); await p.fill('[data-s=name]', '')
   step('combos de dama, también sin tocar Agregar')
+
+  // Voz: en la app instalada se dicta con el teclado; en el navegador escucha la app (acá, un micrófono de mentira).
+  await p.evaluate(() => { deaf = true }); await p.click('#mic'); eq.equal(await p.evaluate(() => document.activeElement.id), 'heard'); await p.fill('#heard', 'Cliente Ana Muster, combo 2 mujer, color 60 y un Testprodukt, transferencia'); await text(p, 'Pago: Überweisung'); await shot(p, '0-voz')
+  await p.click('[data-act=voice-apply]'); eq.equal(await p.inputValue('[data-s=name]'), 'Ana Muster'); eq.match(await p.textContent('#sum'), /^115,00/); await shot(p, '0-voz-puesta'); while (await p.locator('[data-act=remove]').count()) await p.click('[data-act=remove] >> nth=0')
+  await p.evaluate(() => { deaf = false }); await p.click('#mic'); await text(p, 'Escuchando'); await p.evaluate(() => { ear1.onresult({ results: [[{ transcript: 'combo de hombre' }], [{ transcript: 'y combo tres mujer' }]] }) }); eq.match(await p.textContent('#understood'), /27,00.*50,00/); await p.click('#mic'); await p.waitForSelector('.item >> nth=1'); eq.match(await p.textContent('#sum'), /^77,00/)
+  while (await p.locator('[data-act=remove]').count()) await p.click('[data-act=remove] >> nth=0')
+  await p.click('#mic'); await p.evaluate(() => { ear1.onerror({ error: 'service-not-allowed' }); ear1.onend() }); await text(p, 'no me deja escuchar'); await p.fill('[data-s=name]', ''); step('voz: teclado, micrófono del navegador y permiso negado')
 
   const receipt = Buffer.from('%PDF-1.4 ficticio')
   const expense = async n => {
@@ -136,9 +144,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Ajustes'); await p.check('[data-form=live] input'); await p.click('button:has-text("Pasar a boletas definitivas")'); await text(p, 'número definitivo'); await issue(p, 'Echt'); await text(p, 'FR-' + new Date().getFullYear() + '-0166 guardada')
   await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await shot(p, '8-definitivo'); step('definitivas: empiezan en 0166 y no cuentan las pruebas')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.7.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.8.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.7.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'guardada'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('text=PDF de la boleta')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.8.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'guardada'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('text=PDF de la boleta')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()
