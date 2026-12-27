@@ -331,7 +331,7 @@ function closeView(a) {
   return `${packBox()}
     ${a === 'Privado' ? book('Journal', diary.list, `Gastos privados: ${euro(diary.out)}`) : `${c.negative ? '<div class="note">La caja queda en negativo. Falta un ingreso o el saldo inicial en Ajustes.</div>' : ''}
     ${book('Kasse', c.kasse, `Empieza con ${euro(c.opening)} y termina con ${euro(c.end)}`)}${book('Bank', c.bank, `${data.settings.sender[a]?.bank ? esc(data.settings.sender[a].bank) + '. ' : ''}Ordenado por fecha de pago. Todavía no se compara con el extracto.`)}`}
-    ${toPrint.length ? `<details><summary>Imprimir por separado</summary>${own.length ? `<button class="main wide" data-act="print-all">Boletas en hoja doble (${own.length})</button><p></p>` : ''}<div class="list">${toPrint.map(rowButton).join('')}</div></details>` : ''}
+    ${toPrint.length ? `<details><summary>Imprimir por separado</summary>${own.length ? `<button class="main wide" data-act="print-all">Boletas pendientes (${own.length})</button><p></p>` : ''}<div class="list">${toPrint.map(rowButton).join('')}</div></details>` : ''}
     ${c.owed.length ? `<h2>Falta pagar</h2><div class="list">${c.owed.map(rowButton).join('')}</div>` : ''}
     ${c.noReceipt.length ? `<h2>Gastos sin comprobante</h2><div class="list">${c.noReceipt.map(rowButton).join('')}</div>` : ''}
     ${c.open.length ? `<h2>Falta cobrar</h2><div class="list">${c.open.map(rowButton).join('')}</div>` : ''}`
@@ -353,7 +353,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     <div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.10</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.11</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -412,10 +412,10 @@ const acts = {
   'supplier-close': () => { supplier = null; render() },
   'supplier-remove': async () => { const { id, name } = supplier; if (!confirm(`¿Quitar a ${name} de la lista? Sus gastos quedan.`)) return; await commit(`Proveedor quitado: ${name}`, n => { n.settings.suppliers = n.settings.suppliers.filter(x => x.id !== id) }); supplier = null; render() },
   printed: async b => { const { id } = b.dataset; await commit(r => `${r.nr || r.name}: ${r.printed ? 'impreso' : 'para imprimir'}`, n => { const r = n.entries.find(x => x.id === id); r.printed = r.printed ? '' : today(); return r }); detail(id) },
-  'month-bills': () => { const list = ledger(area).filter(r => !r.imported).reverse(); return deliver(Pdf.sheet(list), `${isTest() ? 'TEST-' : ''}${area}-${month}-Rechnungen.pdf`) },
+  'month-bills': () => { const list = ledger(area).filter(r => !r.imported).sort((x, y) => x.nr.localeCompare(y.nr)); return deliver(Pdf.bills(list), `${isTest() ? 'TEST-' : ''}${area}-${month}-Rechnungen.pdf`) },
   'print-all': async () => {
     const a = area, list = rows().filter(r => r.kind === 'sale' && r.a === a && r.d.startsWith(month) && printable(r) && !r.printed).sort((x, y) => x.nr.localeCompare(y.nr))
-    if (!await deliver(Pdf.sheet(list), `${isTest() ? 'TEST-' : ''}${a}-${month}-Rechnungen.pdf`) || readOnly) return
+    if (!await deliver(Pdf.bills(list), `${isTest() ? 'TEST-' : ''}${a}-${month}-Rechnungen.pdf`) || readOnly) return
     if (!confirm('¿Marcar estas boletas como impresas?')) return
     const ids = new Set(list.map(r => r.id)); await commit(`${list.length} boletas impresas`, n => n.entries.forEach(r => { if (ids.has(r.id)) r.printed = today() })); render()
   },
@@ -442,7 +442,7 @@ function packParts() {
     const own = a === 'Privado', c = Core.closing(all, a, month, data.settings.cash[a] || 0), j = Core.journal(all, a, month), m = Core.monthly(all, a, month), book = (k, list) => ({ title: bookTitle(k, a), sub, rows: list })
     const books = own ? [] : [book('Kasse', Core.closingRows(c, 'Kasse')), book('Bank', Core.closingRows(c, 'Bank'))]
     parts.push({ blob: Pdf.books([...books, book('Journal', Core.journalRows(j))]) })
-    if (m.sales.length) parts.push({ blob: Pdf.sheet(m.sales) })
+    if (m.sales.length) parts.push({ blob: Pdf.bills(m.sales) })
     for (const r of m.costs) if (r.file) parts.push({ r, title: ['Beleg ' + areaDe(a), de(r.d), r.name, r.items[0].t, euro(total(r)), r.ref && 'Nr. ' + r.ref].filter(Boolean).join(' · '), load: () => Store.file(r.file) })
     const lines = own ? [`Ausgaben: ${euro(j.out)}`] : [`Kasse: Anfang ${euro(c.opening)}, Ende ${euro(c.end)}`, `Einnahmen: ${euro(j.income)} · Ausgaben: ${euro(j.out)}`, `Rechnungen: ${m.sales.length + m.imported.length}`]
     lines.push(`Ausgabenbelege: ${m.costs.length - m.missing.length} von ${m.costs.length}`)

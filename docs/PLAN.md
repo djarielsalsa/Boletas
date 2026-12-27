@@ -1,6 +1,6 @@
 # Buchhaltung: plan y estado
 
-Versión 0.10. Boleta de Eventos con el diseño y el logo propios. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
+Versión 0.11. Boletas de Friseur y Eventos con los diseños propios. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
 
 ## Cómo funciona
 
@@ -36,7 +36,7 @@ Versión 0.10. Boleta de Eventos con el diseño y el logo propios. El libro es l
 - Formato de Kasse y Bank, y lista de Gegenkonto.
 - Cómo conservar los originales (GoBD) y las E-Rechnungen recibidas.
 
-## Límites de la 0.10
+## Límites de la 0.11
 
 - El número todavía lo calcula el teléfono: la app comprueba que haya internet, pero no hay un servicio que lo asigne. Por eso sigue valiendo un solo aparato que emite.
 - No hay sincronización: hay que guardar una copia cifrada. La app avisa si pasan 7 días.
