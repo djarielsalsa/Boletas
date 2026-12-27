@@ -145,9 +145,23 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Ajustes'); await p.check('[data-form=live] input'); await p.click('button:has-text("Pasar a boletas definitivas")'); await text(p, 'número definitivo'); await issue(p, 'Echt'); await text(p, 'FR-' + new Date().getFullYear() + '-0166 anotada')
   await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await shot(p, '8-definitivo'); step('definitivas: empiezan en 0166 y no cuentan las pruebas')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.12.html'))) {
+  // Drive simulado: el código real de Apps Script se prueba en drive.test.js.
+  const got = []; let fault = false
+  await c1.route('https://script.google.com/**', x => { if (fault) return x.abort(); const q = JSON.parse(x.request().postData()); got.push(q); x.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(q.ping ? { ok: true, folders: ['Friseur', 'DJ'] } : { ok: true }) }) })
+  await c1.grantPermissions(['clipboard-read', 'clipboard-write']); await tab(p, 'Ajustes'); await p.click('summary:has-text("Guardar las boletas en el Drive")'); await shot(p, '15-drive'); await p.click('text=Copiar el código'); await text(p, 'Código copiado')
+  const code = await p.evaluate(() => navigator.clipboard.readText()), key = /KEY = '(\w{48})'/.exec(code)[1]
+  await p.fill('[data-form=drive] [name=url]', 'https://example.com/exec'); await p.click('text="Conectar"'); await text(p, 'Esa dirección no sirve')
+  await p.fill('[data-form=drive] [name=url]', 'https://script.google.com/macros/s/AKtest/exec'); await p.click('text="Conectar"'); await text(p, 'Conectado con Friseur y DJ'); eq.equal(got.pop().key, key)
+  const echt = async () => { await tab(p, 'Inicio'); await p.click('.list button:has-text("Echt")') }
+  fault = true; await echt(); await save(p, () => p.click('[data-act=pdf]')); await text(p, 'Queda 1 boleta pendiente'); await echt(); await text(p, 'Falta guardarla en el Drive'); eq.match(errors.splice(0).join(), /^Failed to load resource/)
+  fault = false; await p.evaluate(() => dispatchEvent(new Event('online'))); await text(p, 'Boleta guardada en el Drive'); await echt(); await text(p, 'Guardada en el Drive.')
+  eq.equal(got.length, 1); eq.match(got[0].nr, /-0166$/); eq.equal(Buffer.from(got[0].pdf, 'base64').subarray(0, 5).toString(), '%PDF-'); await save(p, () => p.click('[data-act=pdf]'))
+  await issue(p, 'Drive Zwei'); await text(p, 'anotada en el libro'); await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await text(p, 'Boleta guardada en el Drive'); eq.equal(got.length, 2); eq.match(got[1].nr, /-0167$/)
+  await tab(p, 'Ajustes'); await text(p, 'Conectado.'); await shot(p, '16-drive-conectado'); step('Drive: conecta, reintenta al volver la señal y guarda cada boleta una sola vez')
+
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.13.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.12.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.13.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()
