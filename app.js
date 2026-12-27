@@ -354,7 +354,7 @@ async function record() {
 /* ---------- Boleta ---------- */
 const newSale = () => ({ id: uid(), step: 'edit', a: area === 'DJ' ? 'DJ' : 'Friseur', name: '', addr: '', d: today(), method: 'Bar', items: [], codes: '' })
 // Un archivo creado antes de los combos los recibe solo, hasta que se guarden los Ajustes.
-const catalogText = () => (data.settings.combos ? '' : Core.COMBOS + '\n') + data.settings.catalog.replace(/^(kur ; Haarkur \(Packung\) ; ;) 10 a 15$/m, '$1 10 / 15 / 20')
+const catalogText = () => (data.settings.combos ? '' : Core.COMBOS + '\n') + Core.upgradeCatalog(data.settings.catalog)
 const CHIP = { combo1: 'Mujer 1 corto', combo2: 'Mujer 2 melena', combo3: 'Mujer 3 largo', combo4: 'Mujer 4 extra largo', 'w+hs+st': 'Combo hombre' }
 const catalog = () => Core.parseList(catalogText())
 const products = () => Core.parseList(data.settings.products || '')
@@ -612,7 +612,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     ${linked() ? '' : `<div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>`}
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.19</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.20</p>`
 }
 
 /* ---------- Acciones ---------- */

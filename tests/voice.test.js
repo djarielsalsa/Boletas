@@ -45,3 +45,12 @@ test('productos dichos como shampoo, conditioner o máscara', () => {
   const r = V.parse('cliente Ana Muster, combo 2, kua 10, shampoo repair me, efectivo', C.parseList(C.CATALOG), P); eq.equal(r.name, 'Ana Muster'); eq.deepEqual(r.items.map(i => i.u), [4500, 1000, 3900]); eq.deepEqual(r.unknown, [])
   eq.equal(C.search(P, 'shampoo repair')[0].name, 'REPAIR-ME.WASH'); eq.equal(C.search(P, 'conditioner angel')[0].name, 'ANGEL RINSE')
 })
+test('corte en seco y combo Waschen + SCH + Fön', () => {
+  const go = t => V.parse(t, C.parseList(C.CATALOG)).items.map(i => [i.t, i.u])
+  const T = 'Trockenschnitt', W = 'Waschen, Schneiden & Föhnen'
+  for (const [t, ...want] of [
+    ['Trockenschnitt', [T, null]], ['corte en seco largo', [T, 3500]], ['corte en seco corto', [T, 3000]], ['SCH 35', [T, 3500]], ['S C H 1', [T, 3000]], ['trocken schnitt extra largo, color 60', [T, 3500], ['Färben', 6000]],
+    ['Waschen SCH plus Fun', [W, null]], ['waschen, sch, fön 2', [W + ' – mittellang', 4500]], ['lavado, corte y secado largo', [W + ' – lang', 5000]], ['Waschen Schneiden und Föhnen 40 euros', [W + ' – kurz', 4000]],
+    ['corte de mujer melena', ['Damenschnitt', 4500]], ['lavado, corte de hombre, peinado', ['Waschen, Herrenschnitt & Styling', 2700]]
+  ]) eq.deepEqual(go(t), want, t)
+})

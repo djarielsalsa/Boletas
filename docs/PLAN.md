@@ -1,6 +1,6 @@
 # Buchhaltung: plan y estado
 
-Versión 0.19. Gemini como asistente dentro de la app. El Drive es la base: iPhone, Mac y Windows trabajan con los mismos datos. Cada boleta se guarda sola en el Drive, por área, año y mes. Boletas de Friseur y Eventos con los diseños propios. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
+Versión 0.20. Gemini como asistente dentro de la app. El Drive es la base: iPhone, Mac y Windows trabajan con los mismos datos. Cada boleta se guarda sola en el Drive, por área, año y mes. Boletas de Friseur y Eventos con los diseños propios. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
 
 ## Cómo funciona
 
@@ -45,7 +45,7 @@ Versión 0.19. Gemini como asistente dentro de la app. El Drive es la base: iPho
 - Formato de Kasse y Bank, y lista de Gegenkonto.
 - Cómo conservar los originales (GoBD) y las E-Rechnungen recibidas.
 
-## Límites de la 0.19
+## Límites de la 0.20
 
 - La dirección de Apps Script se puede abrir desde cualquier lado; sin la clave que genera la app no hace nada. La clave va cifrada en la app y dentro de la copia de seguridad.
 - Todavía no se probó con el Drive real ni con aparatos reales. La planilla y los comprobantes quedan legibles en el Drive; los datos de la app, cifrados.

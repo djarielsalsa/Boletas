@@ -66,9 +66,9 @@ const step = m => console.log('ok  ' + m)
   await p.fill('[data-s=addr]', 'Musterweg 2\n12345 Musterstadt'); await p.click('text=Revisar y anotar'); await text(p, '225,00 €'); await p.click('[data-act=issue]'); await text(p, 'DAL-'); await p.click('.list button:has-text("Club Muster")'); eq.ok(fs.readFileSync(await save(p, () => p.click('[data-act=pdf]')), 'latin1').includes('/Subtype /Image'))
   step('DJ con horas y dirección obligatoria')
 
-  await tab(p, 'Anotar'); await p.click('[data-act=sale-area][data-v=Friseur]'); await p.click('[data-act=service]:text-is("sch")'); const price = p.locator('[data-f=ut]').first()
+  await tab(p, 'Anotar'); await p.click('[data-act=sale-area][data-v=Friseur]'); await p.click('[data-act=service]:text-is("ds")'); const price = p.locator('[data-f=ut]').first()
   for (const [k, v] of [['1', '40'], ['2', '45'], ['3', '50'], ['4', '60'], ['55', '55'], ['7', '7']]) { await price.fill(k); eq.match(await p.textContent('#sum'), new RegExp('^' + v + ',00')); await price.blur(); eq.equal(await price.inputValue(), v) }
-  await p.click('[data-act=tier] >> nth=1'); eq.match(await p.textContent('#sum'), /^45,00/); await p.fill('[data-s=codes]', 'sch3'); await p.click('[data-act=codes]'); eq.match(await p.textContent('#sum'), /^95,00/); await shot(p, '0-damenschnitt')
+  await p.click('[data-act=tier] >> nth=1'); eq.match(await p.textContent('#sum'), /^45,00/); await p.fill('[data-s=codes]', 'ds3'); await p.click('[data-act=codes]'); eq.match(await p.textContent('#sum'), /^95,00/); await shot(p, '0-damenschnitt')
   await p.fill('#product', 'Bürste'); await p.keyboard.press('Enter'); eq.equal(await p.locator('.item').count(), 3); eq.equal(await p.locator('[data-f=k]').last().isChecked(), true)
   for (let i = 0; i < 3; i++) await p.click('[data-act=remove] >> nth=0'); step('Damenschnitt: 1, 2, 3 y 4 ponen 40, 45, 50 y 60; otro número es el precio')
 
@@ -200,9 +200,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await now(p); eq.equal(fr().length, a1.length + 1); eq.ok(fr().includes(`FR-${year}-0170.pdf`))
   await m.reload(); await m.fill('[name=pass]', PASS); await m.click('text=Entrar'); await cloud(m); await tab(m, 'Libros'); await m.click('[data-act=book-tab][data-v=Libro]'); await save(m, () => m.click('[data-act=month-bills]')); await now(m); eq.equal(fr().length, a1.length + 1); step('cada boleta llega al Drive una sola vez, la haga quien la haga')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.19.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.20.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.19.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.20.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()
