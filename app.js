@@ -4,7 +4,7 @@ const { euro, de, total, paid, left } = Core
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-') }
 const uid = () => crypto.randomUUID()
-const fresh = () => ({ entries: [], drafts: [], events: [], settings: { live: false, start: {}, catalog: Core.CATALOG, products: '', target: Core.TARGET, sender: { Friseur: {}, DJ: {} }, cash: { Friseur: 0, DJ: 0 }, lastBackup: '' } })
+const fresh = () => ({ entries: [], drafts: [], events: [], settings: { live: false, start: {}, catalog: Core.CATALOG, combos: true, products: '', target: Core.TARGET, sender: { Friseur: {}, DJ: {} }, cash: { Friseur: 0, DJ: 0 }, lastBackup: '' } })
 
 let data, area = 'Friseur', tab = 'home', month = today().slice(0, 7), readOnly = false, busy = false
 let pack = null, sale = null, spend = null, supplier = null, book = 'Caja', move = 'Einlage', timer
@@ -115,7 +115,9 @@ function draftList() {
 
 /* ---------- Boleta ---------- */
 const newSale = () => ({ id: uid(), step: 'edit', a: area === 'DJ' ? 'DJ' : 'Friseur', name: '', addr: '', d: today(), method: 'Bar', items: [], codes: '' })
-const catalog = () => Core.parseList(data.settings.catalog)
+// Un archivo creado antes de los combos los recibe solo, hasta que se guarden los Ajustes.
+const catalogText = () => (data.settings.combos ? '' : Core.COMBOS + '\n') + data.settings.catalog
+const catalog = () => Core.parseList(catalogText())
 const products = () => Core.parseList(data.settings.products || '')
 // La lista de Ajustes y, detrás, lo que ya se vendió alguna vez y no está en ella.
 function offers() {
@@ -144,7 +146,7 @@ function saleView() {
     ${sale.a === 'DJ' ? `<label>Dirección del cliente<textarea data-s="addr" maxlength="200">${esc(sale.addr)}</textarea></label>` : `<details${sale.addr ? ' open' : ''}><summary>Agregar dirección</summary><textarea data-s="addr" aria-label="Dirección del cliente" maxlength="200">${esc(sale.addr)}</textarea></details>`}
     <label>Fecha del servicio<input type="date" data-s="d" value="${sale.d}" max="${today()}"></label>
     ${sale.a === 'Friseur' ? `<h2>Servicios</h2><div class="chips">${catalog().map((s, i) => `<button type="button" data-act="service" data-i="${i}">${esc(s.code)}</button>`).join('')}</div>
-    <div class="row"><input class="grow" aria-label="Escribir códigos" placeholder="fb+kur+fön" data-s="codes" value="${esc(sale.codes)}" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" data-act="codes">Agregar</button></div>
+    <div class="row"><input class="grow" aria-label="Escribir códigos" placeholder="combo 1 dama, fb+kur" data-s="codes" value="${esc(sale.codes)}" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" data-act="codes">Agregar</button></div>
     <label>Producto<input id="product" placeholder="Tocá o escribí el nombre" maxlength="60" autocorrect="off" spellcheck="false" enterkeyhint="done"></label><div id="product-list" class="list pick" hidden></div>` : '<h2>Detalle</h2>'}
     <div id="items">${sale.items.map(itemRow).join('')}</div>
     <button type="button" class="wide" data-act="blank">Agregar otro renglón</button>
@@ -172,7 +174,6 @@ function draft() {
     return { q: Core.quantity(i.qt), t: i.t.trim(), u: Core.priceOf(i.ut, i.tiers), ...(i.k && { k: 'p' }) }
   })
   const r = { id: sale.id, a: sale.a, name: sale.name.trim(), addr: sale.addr.trim(), d: sale.d, issued: today(), method: sale.method, items, test: isTest(), from: { ...data.settings.sender[sale.a] } }
-  if (sale.codes.trim()) throw Error('Quedaron códigos sin agregar. Tocá "Agregar".')
   Core.validateSale(r)
   return r
 }
@@ -281,14 +282,14 @@ function settingsView() {
     <div class="box"><h2>Copia de seguridad</h2><p class="soft">${s.lastBackup ? 'Última: ' + new Date(s.lastBackup).toLocaleString('es') : 'Todavía no hiciste ninguna.'} Va cifrada con tu clave e incluye los comprobantes.</p><button class="main wide" data-act="backup">Guardar copia</button><p></p><button class="wide" data-act="restore-screen">Abrir una copia</button></div>
     ${readOnly ? '' : `<form data-form="settings">${who('Friseur')}${who('DJ')}
     <details><summary>Datos de Privado</summary><label>Banco<input name="bank-Privado" value="${esc(s.sender.Privado?.bank)}"></label></details>
-    <details><summary>Servicios y precios</summary><p class="soft">Un servicio por línea: código ; nombre ; precio ; ayuda. Sin precio, la app lo pregunta. Si en la ayuda ponés 40 / 45 / 50 / 60, se eligen con 1, 2, 3 y 4.</p><textarea name="catalog" rows="15" spellcheck="false">${esc(s.catalog)}</textarea></details>
+    <details><summary>Servicios y precios</summary><p class="soft">Un servicio por línea: código ; nombre ; precio ; ayuda. Sin precio, la app lo pregunta. Si en la ayuda ponés 40 / 45 / 50 / 60, se eligen con 1, 2, 3 y 4.</p><textarea name="catalog" rows="15" spellcheck="false">${esc(catalogText())}</textarea></details>
     <details><summary>Productos</summary><p class="soft">Un producto por línea: código ; nombre ; precio.</p><textarea name="products" rows="8" spellcheck="false">${esc(s.products)}</textarea></details>
     <label>Objetivo anual €<input name="target" inputmode="decimal" value="${Core.plain(s.target)}"></label><button class="main wide">Guardar ajustes</button></form>
     <details><summary>Traer boletas de la planilla</summary><form data-form="import"><p class="soft">Elegí el archivo, o copiá las filas de la hoja Friseur o DJ y pegalas acá. Las repetidas se saltean.</p><label>Archivo<input type="file" name="file" accept=".tsv,.txt,text/plain,text/tab-separated-values"></label><label>O pegá las filas<textarea name="text" rows="5"></textarea></label><button class="wide">Traer boletas</button></form></details>
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     <div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.6</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.7</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -407,7 +408,7 @@ const forms = {
     // Una copia abierta en otro aparato empieza como consulta para no repetir números.
     await Store.setRole('consulta'); sale = spend = null; await enter(d); toast('Copia abierta. Este aparato quedó como solo consulta; se cambia en Ajustes.')
   },
-  review: () => { if (readOnly) throw Error('Este aparato es solo de consulta.'); draft(); sale.step = 'review'; render(); scrollTo(0, 0) },
+  review: () => { if (readOnly) throw Error('Este aparato es solo de consulta.'); if (sale.codes.trim()) acts.codes(); draft(); sale.step = 'review'; render(); scrollTo(0, 0) },
   collect: async (f, v) => {
     const { id, pay } = f.dataset
     await commit(r => `${r.nr ? 'Cobro de ' + r.nr : 'Pago a ' + r.name} · ${v.c} €`, n => Core.collect(n, id, pay, v.d, Core.money(v.c), today())); detail(id); toast(find(id).nr ? 'Cobro guardado.' : 'Pago guardado.')
@@ -457,7 +458,7 @@ const forms = {
     const y = today().slice(0, 4), money = Object.fromEntries(['cash-Friseur', 'cash-DJ', 'target'].map(k => [k, Core.money(v[k])]))
     if (!money.target) throw Error('El objetivo anual no puede ser cero.')
     await commit('Ajustes cambiados', n => {
-      const s = n.settings; s.catalog = v.catalog; s.products = v.products; s.target = money.target
+      const s = n.settings; s.catalog = v.catalog; s.combos = true; s.products = v.products; s.target = money.target
       for (const k of ['Friseur', 'DJ']) {
         s.sender[k] = { address: v['address-' + k].trim(), tax: v['tax-' + k].trim(), bank: v['bank-' + k].trim(), iban: v['iban-' + k].trim() }
         s.start[`${Core.AREAS[k]}-${y}`] = Math.max(1, Number(v['start-' + k])); s.cash[k] = money['cash-' + k]

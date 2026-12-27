@@ -136,3 +136,10 @@ test('precios por número y buscador de productos', () => {
   const list = ['Haarspray', 'Argan Shampoo', 'Keratin Öl'].map(name => ({ code: '', name })), names = t => C.search(list, t).map(p => p.name)
   eq.equal(names('').length, 3); eq.equal(names('sham')[0], 'Argan Shampoo'); eq.equal(names('champo')[0], 'Argan Shampoo'); eq.equal(names('ol')[0], 'Keratin Öl'); eq.deepEqual(names('zzz'), [])
 })
+test('combos de dama: palabras, dictado y lo que no se adivina', () => {
+  const p = t => C.parseCodes(t, cat).map(i => [i.q / 100, i.u, i.known])
+  for (const t of ['combo 1 dama', 'Combo 1 mujer', 'combo 1 da frau', 'combo1', 'Combo uno, Frau', 'combo dama corto', 'Kombi 1 Damen']) eq.deepEqual(p(t), [[1, 4000, true]], t)
+  eq.deepEqual(['combo 2, frauen', 'combo tres mujer', 'combo frau extra largo'].map(t => p(t)[0][1]), [4500, 5000, 6000])
+  eq.deepEqual(p('2 combo 1 dama + ks'), [[2, 4000, true], [1, 1500, true]]); eq.deepEqual(p('combo 1 dama y combo 3 mujer').map(x => x[1]), [4000, 5000])
+  for (const t of ['combo 1 herren', 'combo 5 dama', 'combo dama', 'combo 1 2 dama']) eq.equal(p(t)[0][2], false, t)
+})
