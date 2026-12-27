@@ -130,7 +130,7 @@ const step = m => console.log('ok  ' + m)
   await p.click('#update button'); await p.fill('[name=pass]', PASS); await p.click('text=Entrar'); await text(p, 'Este mes'); eq.equal(await p.isVisible('#update'), false); eq.deepEqual(await p.evaluate(() => caches.keys()), ['buchhaltung-99']); step('la versión nueva avisa y se instala con un toque, sin perder datos')
 
   await tab(p, 'Gasto'); await p.click('[data-act=spend-area][data-v=Privado]'); await p.fill('[data-g=name]', 'Privatladen'); await p.fill('[data-g=c]', '12,34'); await p.fill('[data-g=text]', 'Privat'); await p.click('[data-act=spend-method][data-v=Überweisung]'); await p.click('text=Guardar gasto'); await text(p, 'Gasto guardado'); await shot(p, '12-privado')
-  await tab(p, 'Libros'); await text(p, 'Gastos privados'); eq.equal(await p.locator('[data-act=book-tab]').count(), 2); eq.match(await p.textContent('.total .num'), /^12,34/); await p.click('[data-act=book-tab][data-v=Cierre]'); await text(p, 'Gastos sin comprobante'); await shot(p, '13-cierre-privado')
+  await tab(p, 'Libros'); await text(p, 'Gastos privados'); eq.equal(await p.locator('[data-act=book-tab]').count(), 3); eq.match(await p.textContent('.total .num'), /^12,34/); await p.click('[data-act=book-tab][data-v=Cierre]'); await text(p, 'Gastos sin comprobante'); await shot(p, '13-cierre-privado')
   // Comprobantes de verdad: una foto y un PDF de dos hojas, la segunda girada.
   const pic = await p.screenshot({ type: 'jpeg' }), made = await PDFDocument.create(), font = await made.embedFont('Helvetica')
   for (const angle of [0, 90]) { const g = made.addPage([400, 600]); g.drawText('Hoja ' + angle, { x: 40, y: 540, size: 30, font }); g.setRotation(degrees(angle)) }
@@ -153,6 +153,16 @@ const step = m => console.log('ok  ' + m)
 
   // Asistente: un Gemini de mentira contesta lo que diga el guion.
   const said = [], script = [], part = (...parts) => ({ candidates: [{ content: { role: 'model', parts } }] }), use = (name, args) => part({ functionCall: { id: 'f' + said.length, name, args }, thoughtSignature: 'x' })
+  // Extracto del banco: N26 va solo a Friseur aunque esté abierta otra área.
+  await tab(p, 'Libros'); await p.click('[data-act=area][data-v=DJ]'); await p.click('[data-act=book-tab][data-v=Banco]'); await text(p, 'La app lee N26')
+  const day1 = await p.evaluate(() => new Date().toLocaleDateString('sv')), n26 = `"Booking Date","Value Date","Partner Name","Partner Iban",Type,"Payment Reference","Account Name","Amount (EUR)"\n${day1},${day1},"Zoe Neu","","","",Main,33.00\n${day1},${day1},"Temu <b>","","","",Main,-15.00\n${day1},${day1},"Eigenes Konto","","","",Main,-100.00\n`
+  const put = () => p.setInputFiles('[data-form=bank] [type=file]', { name: 'n26.csv', mimeType: 'text/csv', buffer: Buffer.from(n26) })
+  await put(); await p.click('text=Cargar y comparar'); await text(p, 'movimientos cargados en Friseur'); await text(p, 'Entró y no tiene boleta (1)'); await text(p, 'Salió y no está anotado (2)'); eq.equal(await p.locator('.bank b b').count(), 0)
+  await p.click('.bank:has-text("Eigenes") >> text=Está bien así'); await text(p, 'Salió y no está anotado (1)'); await shot(p, '20-banco')
+  await p.click('.bank:has-text("Temu") >> text=Agregar gasto'); eq.equal(await p.inputValue('[data-g=c]'), '15,00'); await p.fill('[data-g=text]', 'Material'); await p.click('text=Guardar gasto'); await text(p, 'Gasto guardado')
+  await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Banco]'); await text(p, '1 movimiento coincide de 3'); eq.equal(await p.locator('text=Salió y no está anotado').count(), 0)
+  await put(); await p.click('text=Cargar y comparar'); await text(p, 'ya estaba cargado'); step('extracto del banco: carga, compara, agrega el gasto que faltaba y no repite')
+
   await c1.grantPermissions(['microphone']); await c1.route('https://generativelanguage.googleapis.com/**', x => { const q = x.request(), bad = q.headers()['x-goog-api-key'] === 'mala'; if (q.method() === 'POST') said.push(JSON.parse(q.postData())); x.fulfill({ status: bad ? 400 : 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(bad ? { error: { details: [{ reason: 'API_KEY_INVALID' }] } } : q.method() === 'GET' ? {} : script.shift()) }) })
   await tab(p, 'Ajustes'); await p.click('summary:has-text("Asistente Gemini")'); await p.fill('[name=key]', 'mala'); await p.click('text="Conectar Gemini"'); await text(p, 'no acepta esa clave'); eq.match(errors.splice(0).join(), /400/); await p.fill('[name=key]', 'buena'); await p.click('text="Conectar Gemini"'); await text(p, 'Gemini conectado.')
   await tab(p, 'Anotar'); await p.click('text=Hablar con Gemini')
@@ -164,7 +174,7 @@ const step = m => console.log('ok  ' + m)
   await p.fill('[data-form=chat] [name=text]', 'sesenta, efectivo'); await p.click('text="Mandar"'); await text(p, 'Son 105 euros'); eq.equal(await p.locator('.chat b').count(), 0); await text(p, '105,00 €'); await shot(p, '19-gemini')
   script.push(use('consultar', { desde: '2026-01-01', hasta: '2099-12-31', tipo: 'boletas' }), part({ text: 'Cobraste veinte euros.' })); await p.fill('[data-form=chat] [name=text]', '¿cuánto cobré?'); await p.click('text="Mandar"'); await text(p, 'Cobraste veinte'); const seenNow = said.at(-1).contents.at(-1).parts[0].functionResponse.response; eq.match(seenNow.cobrado_en_esas_fechas, /^20,00/); eq.equal(seenNow.boletas, 1)
   script.push(use('poner_gasto', { area: 'Privado', proveedor: 'Rewe', importe: 12.5 }), part({ text: 'Falta la foto.' })); await p.fill('[data-form=chat] [name=text]', 'gasté 12,50 en Rewe'); await p.click('text="Mandar"'); await text(p, 'Falta la foto.'); await p.click('text=Revisar y agregar la foto'); eq.equal(await p.inputValue('[data-g=c]'), '12,50'); await p.fill('[data-g=name]', ''); await p.fill('[data-g=c]', '')
-  await tab(p, 'Anotar'); eq.equal(await p.inputValue('[data-s=name]'), 'Echt'); while (await p.locator('[data-act=remove]').count()) await p.click('[data-act=remove] >> nth=0'); await p.fill('[data-s=name]', ''); eq.equal(await p.evaluate(() => rows().length), 1)
+  await tab(p, 'Anotar'); eq.equal(await p.inputValue('[data-s=name]'), 'Echt'); while (await p.locator('[data-act=remove]').count()) await p.click('[data-act=remove] >> nth=0'); await p.fill('[data-s=name]', ''); eq.equal(await p.evaluate(() => rows().length), 2)
   step('Gemini: escucha, arma la boleta, pregunta lo que falta, contesta con las cuentas de la app y no anota solo')
 
   // El Drive como base: el código real de Apps Script corre contra un Drive de mentira.
@@ -195,14 +205,14 @@ const step = m => console.log('ok  ' + m)
   fault = true; const spendIt = async (x, n) => { await tab(x, 'Gasto'); await x.click('[data-act=spend-area][data-v=Friseur]'); await x.setInputFiles('[type=file]', { name: n + '.pdf', mimeType: 'application/pdf', buffer: receipt }); await text(x, 'Listo:'); await x.fill('[data-g=name]', n); await x.fill('[data-g=c]', '4,00'); await x.click('text=Guardar gasto'); await text(x, 'Gasto guardado') }
   await spendIt(p, 'Sin Drive P'); await spendIt(m, 'Sin Drive M'); await cloud(p, /Sin conexión/); fault = false; await now(p); await now(m); await now(p); errors.splice(0)
   await tab(p, 'Inicio'); eq.equal(await p.locator('.list button:has-text("Sin Drive")').count(), 2); await p.click('.list button:has-text("Sin Drive M")'); eq.deepEqual(fs.readFileSync(await save(p, () => p.click('text=Ver comprobante'))), receipt)
-  eq.equal(g.paths(g.app()).filter(x => x.startsWith('Gastos/Friseur/')).length, 2); eq.equal(g.tab('Buchhaltung ' + year, 'Ausgaben').length, 3); step('sin señal en los dos: después se junta todo, y el comprobante de uno se abre en el otro')
+  eq.equal(g.paths(g.app()).filter(x => x.startsWith('Gastos/Friseur/')).length, 2); eq.equal(g.tab('Buchhaltung ' + year, 'Ausgaben').length, 4); step('sin señal en los dos: después se junta todo, y el comprobante de uno se abre en el otro')
 
   await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await now(p); eq.equal(fr().length, a1.length + 1); eq.ok(fr().includes(`FR-${year}-0170.pdf`))
   await m.reload(); await m.fill('[name=pass]', PASS); await m.click('text=Entrar'); await cloud(m); await tab(m, 'Libros'); await m.click('[data-act=book-tab][data-v=Libro]'); await save(m, () => m.click('[data-act=month-bills]')); await now(m); eq.equal(fr().length, a1.length + 1); step('cada boleta llega al Drive una sola vez, la haga quien la haga')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.21.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.22.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.21.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.22.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

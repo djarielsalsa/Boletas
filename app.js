@@ -535,7 +535,7 @@ function suppliersView() {
 function booksView() {
   // Lo privado no lleva caja: solo diario y cierre.
   const own = area === 'Privado', b = own && ['Libro', 'Caja'].includes(book) ? 'Diario' : book
-  return `<h1>Libros</h1>${seg('area', area, ['Friseur', 'DJ', 'Privado'])}${seg('book-tab', b, own ? ['Diario', 'Cierre'] : ['Libro', 'Caja', 'Diario', 'Cierre'])}${monthInput()}` + { Libro: ledgerView, Caja: cashView, Diario: journalView, Cierre: closeView }[b](area)
+  return `<h1>Libros</h1>${seg('area', area, ['Friseur', 'DJ', 'Privado'])}${seg('book-tab', b, own ? ['Banco', 'Diario', 'Cierre'] : ['Libro', 'Caja', 'Banco', 'Diario', 'Cierre'])}${monthInput()}` + { Libro: ledgerView, Caja: cashView, Banco: bankView, Diario: journalView, Cierre: closeView }[b](area)
 }
 const line = (f, n, small) => `<button data-act="detail" data-id="${f.r.id}"><span>${esc(f.r.name)}<small>${de(f.d)} · ${esc(f.r.nr || f.r.items[0].t)}${small}</small></span><b class="${n < 0 ? 'bad' : 'ok'}">${n < 0 ? '−' : '+'}${euro(Math.abs(n))}</b></button>`
 // El libro es la fuente: cada línea guarda qué se hizo y cuánto, y de ahí sale la boleta cuando haga falta.
@@ -558,6 +558,25 @@ function cashView(a) {
     <h2>Contar la caja</h2><form data-form="count" data-id="${uid()}" data-a="${a}"><label>Efectivo que hay ahora €<input name="c" inputmode="decimal" required></label><button class="wide">Comparar y guardar</button></form>`}
     ${counts.length ? `<h2>Conteos</h2>${counts.slice().reverse().map(x => `<p>${de(x.d)}: contaste ${euro(x.counted)}. ${x.counted === x.expected ? 'Coincide.' : `<span class="bad">${x.counted > x.expected ? 'Sobran' : 'Faltan'} ${euro(Math.abs(x.counted - x.expected))}.</span>`}</p>`).join('')}` : ''}`
 }
+const statement = () => (data.bank || []).filter(x => !!x.test === isTest())
+function bankView(a) {
+  const b = Bank.compare(rows(), statement(), a, month), n = (k, one, many) => `${k} ${k === 1 ? one : many}`
+  const row = (x, more, buttons) => `<div class="bank"><div class="row between"><span>${esc(x.who)}<small>${de(x.d)}${x.text && x.text !== x.who ? ' · ' + esc(x.text) : ''}</small>${more ? `<small>${more}</small>` : ''}</span><b class="${x.n < 0 ? 'bad' : 'ok'}">${x.n < 0 ? '−' : '+'}${euro(Math.abs(x.n))}</b></div>${readOnly || !buttons ? '' : `<div class="row">${buttons}</div>`}</div>`
+  const act = (name, x, text, id = '') => `<button class="grow" data-act="${name}" data-line="${esc(x.id)}"${id ? ` data-id="${id}"` : ''}>${text}</button>`, fine = x => act('bank-ok', x, 'Está bien así'), part = (title, info, list) => list.length ? `<h2>${title} (${list.length})</h2><p class="soft">${info}</p><div class="list">${list.join('')}</div>` : ''
+  const load = readOnly ? '' : `<form data-form="bank"><label>Extracto del banco (CSV)<input type="file" name="file" accept=".csv,text/csv,text/plain" required></label><button class="${b.list.length ? '' : 'main '}wide">Cargar y comparar</button></form>`
+  if (!b.list.length) return `<p>Bajá los movimientos en CSV desde la página de tu banco y elegí el archivo acá. La app lee N26, DKB y Commerzbank.</p>${load}<p class="soft">Queda cifrado con el resto. Podés cargar el mismo archivo otra vez: no se repite nada.</p>`
+  return `<div class="box nums"><div><small>Entró</small><b>${euro(b.in)}</b></div><div><small>Salió</small><b>${euro(b.out)}</b></div><div><small>Diferencia</small><b>${euro(b.in - b.out)}</b></div></div>
+    <p class="soft">Según tus libros, por banco entró ${euro(b.bookIn)} y salió ${euro(b.bookOut)}. ${n(b.same.length, 'movimiento coincide', 'movimientos coinciden')} de ${b.list.length}. Extracto cargado del ${de(b.first)} al ${de(b.last)}.</p>
+    ${b.ready.length + b.noSale.length + b.noCost.length + b.missing.length + b.doubt.length ? '' : '<p class="ok">Todo coincide.</p>'}
+    ${part('Ya está en el banco', 'En tus libros figura pendiente.', b.ready.map(p => row(p.x, `${esc(p.f.r.nr || 'Gasto')} · ${esc(p.f.r.name)}`, act('bank-paid', p.x, p.f.r.kind === 'expense' ? 'Marcar pagado' : 'Marcar cobrada', p.f.r.id))))}
+    ${part('Salió y no está anotado', 'Agregá el gasto con su foto o PDF.', b.noCost.map(x => row(x, '', act('bank-cost', x, 'Agregar gasto') + fine(x))))}
+    ${part('Entró y no tiene boleta', a === 'Privado' ? 'Lo privado no lleva boleta.' : 'Puede ser un cobro sin anotar o dinero tuyo.', b.noSale.map(x => row(x, '', (a === 'Privado' ? '' : act('bank-sale', x, 'Hacer boleta')) + fine(x))))}
+    ${part('Está en tus libros y no en el banco', 'Revisá la fecha, el importe y si fue en efectivo.', b.missing.map(f => line(f, f.n, '')))}
+    ${part('Mismo importe, otro nombre', 'Los uní por fecha e importe. Fijate si son el mismo.', b.doubt.map(p => row(p.x, `En tus libros: ${esc(p.f.r.nr || 'Gasto')} · ${esc(p.f.r.name)}`, fine(p.x))))}
+    ${b.payees.length ? `<h2>En qué se fue</h2><div class="list">${b.payees.slice(0, 10).map(p => `<div class="bank row between"><span>${esc(p.who)}<small>${n(p.times, 'vez', 'veces')}</small></span><b>${euro(p.n)}</b></div>`).join('')}</div>` : ''}
+    ${b.set.length ? `<details><summary>Marcados como «está bien así» (${b.set.length})</summary><div class="list">${b.set.map(x => row(x, '', act('bank-ok', x, 'Volver a revisar'))).join('')}</div></details>` : ''}
+    <h2>Cargar otro extracto</h2>${load}`
+}
 function journalView(a) {
   const j = Core.journal(rows(), a, month)
   return `${a === 'Privado' ? `<div class="total"><span>Gastos privados</span><span class="num">${euro(j.out)}</span></div><p class="soft">Van aparte de los dos negocios.</p>` : `<div class="box nums"><div><small>Servicios</small><b>${euro(j.service)}</b></div><div><small>Productos</small><b>${euro(j.product)}</b></div><div><small>Gastos</small><b>${euro(j.out)}</b></div></div>
@@ -571,7 +590,7 @@ function closeView(a) {
   const diary = Core.journal(rows(), a, month)
   return `${packBox()}
     ${a === 'Privado' ? book('Journal', diary.list, `Gastos privados: ${euro(diary.out)}`) : `${c.negative ? '<div class="note">La caja queda en negativo. Falta un ingreso o el saldo inicial en Ajustes.</div>' : ''}
-    ${book('Kasse', c.kasse, `Empieza con ${euro(c.opening)} y termina con ${euro(c.end)}`)}${book('Bank', c.bank, `${data.settings.sender[a]?.bank ? esc(data.settings.sender[a].bank) + '. ' : ''}Ordenado por fecha de pago. Todavía no se compara con el extracto.`)}`}
+    ${book('Kasse', c.kasse, `Empieza con ${euro(c.opening)} y termina con ${euro(c.end)}`)}${book('Bank', c.bank, `${data.settings.sender[a]?.bank ? esc(data.settings.sender[a].bank) + '. ' : ''}Ordenado por fecha de pago. Se compara con el extracto en la pestaña Banco.`)}`}
     ${toPrint.length ? `<details><summary>Imprimir por separado</summary>${own.length ? `<button class="main wide" data-act="print-all">Boletas pendientes (${own.length})</button><p></p>` : ''}<div class="list">${toPrint.map(rowButton).join('')}</div></details>` : ''}
     ${c.owed.length ? `<h2>Falta pagar</h2><div class="list">${c.owed.map(rowButton).join('')}</div>` : ''}
     ${c.noReceipt.length ? `<h2>Gastos sin comprobante</h2><div class="list">${c.noReceipt.map(rowButton).join('')}</div>` : ''}
@@ -612,7 +631,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     ${linked() ? '' : `<div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>`}
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.21</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.22</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -673,6 +692,22 @@ const acts = {
   sheet: b => { const p = [find(b.dataset.id), find($('pair').value)].sort((x, y) => x.nr.localeCompare(y.nr)); return give(Pdf.sheet(p), p.map(x => x.nr).join('_') + '.pdf', p) },
   receipt: async b => { const r = find(b.dataset.id); await deliver(await receiptFile(r), r.fileName) },
   'book-tab': b => { book = b.dataset.v; render() },
+  'bank-ok': async b => { const id = b.dataset.line; await commit('Banco: movimiento revisado', n => { const x = n.bank.find(x => x.id === id); x.ok = !x.ok }); render() },
+  'bank-paid': async b => {
+    const { id } = b.dataset, x = data.bank.find(l => l.id === b.dataset.line)
+    await commit(r => `${r.nr ? 'Cobro de ' + r.nr : 'Pago a ' + r.name} según el banco · ${euro(Math.abs(x.n))}`, n => { const r = Core.collect(n, id, 'banco|' + x.id, x.d, Math.abs(x.n), today()); r.pay.at(-1).m = 'Überweisung'; return r })
+    render(); toast('Guardado con la fecha del banco.')
+  },
+  'bank-cost': b => {
+    const x = data.bank.find(l => l.id === b.dataset.line), known = suppliers().find(p => Core.flat(x.who).includes(Core.flat(p.name)))
+    if (spend && (spend.name || spend.c || spend.file) && !confirm('Hay otro gasto a medio cargar. ¿Descartarlo?')) return
+    spend = { ...newSpend(), a: x.a, method: 'Überweisung', name: known?.name || x.who, text: known?.text || '', account: known?.account || '', c: Core.plain(-x.n), d: x.d }; go('spend')
+  },
+  'bank-sale': b => {
+    const x = data.bank.find(l => l.id === b.dataset.line)
+    if (started() && !confirm('Hay otra boleta a medio escribir. ¿Descartarla?')) return
+    sale = { ...newSale(), a: x.a, name: x.who, d: x.d, method: 'Überweisung' }; go('sale'); toast(`Entraron ${euro(x.n)}. Poné qué hiciste.`)
+  },
   supplier: b => { supplier = suppliers().find(x => x.id === b.dataset.id) || { a: area }; render(); scrollTo(0, 0) },
   'supplier-close': () => { supplier = null; render() },
   'supplier-remove': async () => { const { id, name } = supplier; if (!confirm(`¿Quitar a ${name} de la lista? Sus gastos quedan.`)) return; await commit(`Proveedor quitado: ${name}`, n => { n.settings.suppliers = n.settings.suppliers.filter(x => x.id !== id) }); supplier = null; render() },
@@ -790,6 +825,13 @@ const forms = {
   move: async (f, v) => {
     const x = { id: f.dataset.id, a: f.dataset.a, type: v.type, c: Core.money(v.c), d: v.d, issued: today(), text: v.text.trim(), test: isTest() }
     await commit(`${v.type} · ${euro(x.c)}`, n => Core.addMove(n, x)); month = x.d.slice(0, 7); render(); toast('Movimiento guardado.')
+  },
+  bank: async (f, v) => {
+    if (!v.file?.size || v.file.size > 5e6) throw Error('Elegí el archivo CSV del banco.')
+    const r = Bank.read(Bank.decode(await v.file.arrayBuffer())), a = r.area || area, fresh = Bank.add(structuredClone(data), a, r.lines, isTest())
+    if (fresh) await commit(`Extracto de ${label(a)}: ${fresh} movimientos`, n => Bank.add(n, a, r.lines, isTest()))
+    area = a; month = r.lines.map(x => x.d).sort().at(-1).slice(0, 7); render()
+    toast((fresh ? `${fresh} movimientos cargados en ${label(a)}.` : 'Ese extracto ya estaba cargado.') + (r.bad.length ? ` No pude leer ${r.bad.length === 1 ? 'la línea' : 'las líneas'} ${r.bad.slice(0, 5).join(', ')} del archivo.` : ''))
   },
   count: async (f, v) => {
     const a = f.dataset.a, d = today(), counted = Core.money(v.c), expected = Core.closing(rows().map(r => ({ ...r, pay: r.pay.filter(p => p.d <= d) })), a, d.slice(0, 7), data.settings.cash[a] || 0).end
