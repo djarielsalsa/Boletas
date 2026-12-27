@@ -195,6 +195,12 @@ const step = m => console.log('ok  ' + m)
   await m.fill('[name=pass]', 'mala-clave-xx'); await m.click('text="Conectar"'); await text(m, 'La clave no es correcta'); await m.fill('[name=pass]', PASS); await m.click('text="Conectar"'); await text(m, 'quedó conectado'); await cloud(m); eq.equal(await m.locator('.list button:has-text("Echt")').count(), 1)
   eq.equal(await m.locator('text=Solo consulta').count(), 0); await shot(m, '18-computadora'); step('otro aparato: entra con el enlace y la misma clave y ve lo mismo')
 
+  // Al conectar el Drive, la clave de Gemini pasa a Google; el otro aparato habla con Gemini sin tenerla nunca.
+  for (const x of [p, m]) eq.deepEqual(await x.evaluate(() => [data.settings.gemini.far, 'key' in data.settings.gemini]), [true, false])
+  eq.equal(g.mem.GEMINI, 'buena'); const direct = said.length; g.net.answer = (u, o) => o.headers['x-goog-api-key'] === 'buena' ? { body: part({ text: 'Hola desde Google.' }) } : { status: 400, body: { error: { details: [{ reason: 'API_KEY_INVALID' }] } } }
+  await tab(m, 'Anotar'); await m.click('text=Hablar con Gemini'); await m.fill('[data-form=chat] [name=text]', 'hola'); await m.click('text="Mandar"'); await text(m, 'Hola desde Google.'); eq.equal(said.length, direct)
+  await tab(m, 'Ajustes'); await m.click('summary:has-text("Asistente Gemini")'); await text(m, 'La clave está en tu Google'); await shot(m, '21-gemini-google'); await m.fill('[name=key]', 'mala'); await m.click('[data-form=gemini] button'); await text(m, 'no acepta esa clave'); eq.equal(g.mem.GEMINI, 'buena'); step('Gemini por Google: la clave sale de los aparatos y el asistente sigue andando')
+
   await issue(m, 'Desde la Mac'); await text(m, `FR-${year}-0167 anotada`); await issue(p, 'Desde el iPhone'); await text(p, `FR-${year}-0168 anotada`); await now(m)
   await Promise.all([issue(m, 'Juntos A'), issue(p, 'Juntos B')]); await Promise.all([text(m, 'anotada en el libro'), text(p, 'anotada en el libro')]); await now(p); await now(m); await now(p)
   const nrs = async x => { await tab(x, 'Libros'); await x.click('[data-act=book-tab][data-v=Libro]'); return (await x.locator('.list button small:first-of-type').allTextContents()).map(t => t.match(/FR-\d+-\d+/)[0]).sort() }
@@ -232,9 +238,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Ajustes'); await p.click('text=Aparatos conectados'); await p.click('text=Ver la lista'); await text(p, '(este)'); await shot(p, '22-aparatos'); eq.equal(await p.locator('[data-act=device-off]').count(), 1); await p.click('[data-act=device-off]'); await text(p, 'Aparato quitado'); await m.evaluate(() => background()); await cloud(m, /no tiene permiso/); await issue(m, 'Sin permiso'); await text(m, 'no tiene permiso'); await now(p); errors.splice(0)
   step('un aparato quitado ya no lee, guarda ni anota')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.23.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.24.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.23.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.24.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

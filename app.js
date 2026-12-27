@@ -130,7 +130,7 @@ function background() {
   return working = (async () => {
     const before = data
     try {
-      do { again = false; await sync(); await flushDrive(true); await sendReceipts(); await sync(); await sendSheets() } while (again)
+      do { again = false; await sync(); await flushDrive(true); await sendReceipts(); await moveKey(); await sync(); await sendSheets() } while (again)
       cloud = `Guardado en el Drive a las ${new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}.`
     } catch (e) { cloud = e.net ? 'Sin conexión con el Drive. Lo que hagas queda en este aparato y se manda solo cuando vuelva.' : e.message }
     finally { working = null }
@@ -307,9 +307,22 @@ function draftList() {
 /* ---------- Asistente ---------- */
 // La conversación vive solo mientras la app está abierta: no se guarda ni se sincroniza.
 let talk = { lines: [], history: [] }, asking = false, tape = null, spending = false
+// Con el Drive conectado, Gemini se llama desde el Google de Ari y la clave no está en ningún aparato. Sin Drive, directo.
+function via() {
+  const g = data.settings.gemini, model = g?.model || Gemini.MODEL
+  if (g?.key) return Gemini.direct(g.key, model)
+  return g?.far && linked() ? body => Drive.gemini(link, { model, body }) : null
+}
+// La clave que haya quedado en el aparato pasa a Google. Si todavía no se puede, sigue como estaba.
+async function moveKey() {
+  const g = data.settings.gemini
+  if (!g?.key) return
+  try { await Gemini.check(Drive.secret(link, { secret: g.key, model: g.model || Gemini.MODEL })) } catch { return }
+  await commit('Clave de Gemini guardada en Google y borrada de la app', n => { if (n.settings.gemini?.key === g.key) n.settings.gemini = { model: g.model, far: true } })
+}
 const areaKey = a => a === 'Eventos' ? 'DJ' : a
 function chatView() {
-  if (!data.settings.gemini?.key) return '<h1>Asistente</h1><p>Primero conectá Gemini en Ajustes.</p><button class="main wide" data-tab="settings">Ir a Ajustes</button>'
+  if (!via()) return '<h1>Asistente</h1><p>Primero conectá Gemini en Ajustes.</p><button class="main wide" data-tab="settings">Ir a Ajustes</button>'
   const ready = sale && (sale.items.length || sale.name)
   return `<h1>Asistente</h1>
     <div class="chat" role="log" aria-live="polite">${talk.lines.length ? talk.lines.map(l => `<p class="${l.me ? 'me' : ''}">${esc(l.t).replaceAll('\n', '<br>')}</p>`).join('') : '<p>Contame qué hiciste y armo la boleta. También podés preguntarme, por ejemplo, cuánto falta cobrar.</p>'}${asking ? '<p>Pensando…</p>' : ''}</div>
@@ -364,10 +377,11 @@ const showChat = () => { if (tab !== 'chat') return; render(); document.querySel
 async function tell(parts, line, spoken) {
   if (asking) return
   if (readOnly) throw Error('Este aparato es solo de consulta.')
-  const mine = talk, g = data.settings.gemini
+  const mine = talk, road = via()
+  if (!road) throw Error('Primero conectá Gemini en Ajustes.')
   asking = true; mine.lines.push({ me: true, t: line }); showChat()
   try {
-    const r = await Gemini.ask({ key: g.key, model: g.model || Gemini.MODEL, history: mine.history, parts, context: chatContext, run: (n, x) => { if (mine !== talk) return { error: 'Ari empezó otra conversación.' }; if (!Object.hasOwn(chatTools, n)) throw Error('Esa herramienta no existe.'); return chatTools[n](x) } })
+    const r = await Gemini.ask({ via: road, history: mine.history, parts, context: chatContext, run: (n, x) => { if (mine !== talk) return { error: 'Ari empezó otra conversación.' }; if (!Object.hasOwn(chatTools, n)) throw Error('Esa herramienta no existe.'); return chatTools[n](x) } })
     mine.history = r.history; mine.lines.push({ t: r.text })
     if (spoken && mine === talk && localStorage.getItem('leer') !== 'no') say(r.text)
   } catch (e) { mine.lines.push({ t: e.message }) } finally { asking = false; showChat() }
@@ -474,7 +488,7 @@ function saleView() {
   if (sale.step === 'review') return reviewView()
   const names = [...new Map(data.entries.filter(r => r.kind === 'sale' && r.a === sale.a).map(r => [r.name.toLowerCase(), r.name])).values()]
   return `<h1>Anotar</h1>${seg('sale-area', sale.a, ['Friseur', 'DJ'])}
-    ${data.settings.gemini?.key && !readOnly ? '<button type="button" class="main wide mic" data-tab="chat">✨ Hablar con Gemini</button>' : ''}
+    ${via() && !readOnly ? '<button type="button" class="main wide mic" data-tab="chat">✨ Hablar con Gemini</button>' : ''}
     <button type="button" id="mic" class="wide mic" data-act="voice" aria-pressed="false">🎤 Dictar</button>
     <div id="voice" class="box" hidden>${canListen() ? seg('voice-lang', localStorage.getItem('voz') || 'Español', ['Español', 'Deutsch']) : ''}<p id="voice-help" class="soft"></p><textarea id="heard" aria-label="Lo que dijiste" rows="2"></textarea><div id="understood"></div><button type="button" class="main wide" data-act="voice-apply">Poner</button></div>
     <form data-form="review" autocomplete="off">
@@ -650,18 +664,19 @@ function closeView(a) {
 function driveBox() {
   if (linked()) return `<div class="box"><h2>Conectado con el Drive</h2>${cloudLine()}<p>Este aparato y los demás trabajan con los mismos datos. En el Drive quedan las boletas, los comprobantes y la planilla del año.${isTest() ? ' Lo de prueba va aparte, con el nombre TEST.' : ''}</p>
     <button class="main wide" data-act="link-copy">Copiar el enlace para otro aparato</button><p class="soft">Abrilo en la Mac, en Windows o en otro teléfono y entrá con tu misma clave. Sirve una sola vez, durante 15 minutos.</p>
-    <button class="wide" data-act="drive-now">Actualizar ahora</button><details><summary>Aparatos conectados</summary><p class="soft">Si perdés un teléfono, quitalo desde acá.</p><div id="devices"><button class="wide" data-act="devices">Ver la lista</button></div></details><details><summary>Más opciones</summary><button class="wide" data-act="drive-code">Copiar de nuevo el código de Google</button><p></p><button class="wide" data-act="drive-off">Desconectar este aparato</button></details></div>`
+    <button class="wide" data-act="drive-now">Actualizar ahora</button><details><summary>Aparatos conectados</summary><p class="soft">Si perdés un teléfono, quitalo desde acá.</p><div id="devices"><button class="wide" data-act="devices">Ver la lista</button></div></details><details><summary>Más opciones</summary><p class="soft">Si la app pide un código nuevo: copialo, pegalo en el mismo proyecto de script.google.com en lugar del anterior y guardá. Después tocá Implementar, Gestionar implementaciones, el lápiz, Versión nueva, Implementar. La dirección no cambia.</p><button class="wide" data-act="drive-code">Copiar de nuevo el código de Google</button><p></p><button class="wide" data-act="drive-off">Desconectar este aparato</button></details></div>`
   return `<details><summary>Conectar con el Drive</summary><p class="soft">Se hace una sola vez y desde un solo aparato. Después sumás los otros con un enlace.</p>
     <p>1. Copiá el código. Lleva una clave tuya: no lo compartas.</p><button class="wide" data-act="drive-code">Copiar el código</button>
     <p>2. Abrí script.google.com con tu cuenta, tocá "Nuevo proyecto", borrá lo que hay, pegá el código y guardá.</p>
-    <p>3. Tocá Implementar, Nueva implementación, tipo "Aplicación web". Ejecutar como: Yo. Quién tiene acceso: Cualquier usuario. Google te pide permiso para tu Drive y tus planillas.</p>
+    <p>3. Tocá Implementar, Nueva implementación, tipo "Aplicación web". Ejecutar como: Yo. Quién tiene acceso: Cualquier usuario. Google te pide permiso para tu Drive, tus planillas y para conectarse con Gemini.</p>
     <p>4. Copiá la dirección de la aplicación web y pegala acá.</p>
     <form data-form="drive"><label>Dirección que termina en /exec<input name="url" type="url" required autocapitalize="off" spellcheck="false" value="${esc(link?.url)}"></label><button class="main wide">Conectar</button></form></details>`
 }
 function geminiBox(g) {
-  return `<details><summary>Asistente Gemini${g?.key ? ' · conectado' : ''}</summary>${g?.key ? '' : '<p>1. Entrá en aistudio.google.com/apikey con tu cuenta y creá una clave.</p><p>2. Ahí mismo tocá "Set up billing": en Europa hace falta una cuenta con pago.</p><p>3. Pegá la clave acá.</p>'}
+  const on = !!via()
+  return `<details><summary>Asistente Gemini${on ? ' · conectado' : ''}</summary>${on ? `<p>${g.key ? 'La clave está en este aparato, cifrada. Al conectar el Drive pasa a tu Google y se borra de acá.' : 'La clave está en tu Google, no en los aparatos. Tope: 300 pedidos por día.'}</p>` : '<p>1. Entrá en aistudio.google.com/apikey con tu cuenta y creá una clave.</p><p>2. Ahí mismo tocá "Set up billing": en Europa hace falta una cuenta con pago.</p><p>3. Pegá la clave acá.</p>'}
     <p class="soft">A Google le llegan tu voz o lo que escribas, tus listas de precios y la boleta que estás armando. Si le preguntás por tus libros, también las líneas que encuentre, con nombres e importes. No le llegan tu IBAN, tu Steuernummer ni los comprobantes.</p>
-    <form data-form="gemini" autocomplete="off"><label>Clave${g?.key ? ' (hay una guardada; pegá otra para cambiarla)' : ''}<input type="password" name="key" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label>Modelo<input name="model" autocapitalize="off" spellcheck="false" value="${esc(g?.model || Gemini.MODEL)}"></label><button class="wide">${g?.key ? 'Guardar' : 'Conectar Gemini'}</button></form>${g?.key ? '<p></p><button class="danger wide" data-act="gemini-off">Quitar la clave</button>' : ''}</details>`
+    <form data-form="gemini" autocomplete="off"><label>Clave${on ? ' (hay una guardada; pegá otra para cambiarla)' : ''}<input type="password" name="key" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label>Modelo<input name="model" autocapitalize="off" spellcheck="false" value="${esc(g?.model || Gemini.MODEL)}"></label><button class="wide">${on ? 'Guardar' : 'Conectar Gemini'}</button></form>${on ? '<p></p><button class="danger wide" data-act="gemini-off">Quitar la clave</button>' : ''}</details>`
 }
 function settingsView() {
   const s = data.settings, y = today().slice(0, 4), S = k => s.sender[k]
@@ -680,7 +695,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     ${linked() ? '' : `<div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>`}
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="history">Descargar el historial de cambios</button><p></p><button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.23</p>`
+    <button class="wide" data-act="history">Descargar el historial de cambios</button><p></p><button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.24</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -696,7 +711,7 @@ const acts = {
   tape: () => record(),
   'chat-new': () => { talk = { lines: [], history: [] }; spending = false; window.speechSynthesis?.cancel(); render() },
   'chat-issue': async () => { if (asking) throw Error('Esperá a que Gemini termine.'); draft(); await acts.issue() },
-  'gemini-off': async () => { if (!confirm('¿Quitar la clave de Gemini de la app?')) return; await commit('Gemini desconectado', n => { delete n.settings.gemini }); render() },
+  'gemini-off': async () => { if (!confirm('¿Quitar la clave de Gemini de la app?')) return; if (data.settings.gemini?.far) await Drive.secret(link, {}); await commit('Gemini desconectado', n => { delete n.settings.gemini }); render() },
   voice: () => listen(),
   'voice-apply': () => { if (ear) ear.stop(); else voiceApply() },
   'voice-lang': b => { localStorage.setItem('voz', b.dataset.v); document.querySelectorAll('[data-act=voice-lang]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (ear) { ear.onend = null; ear.abort(); ear = null; listen() } },
@@ -917,10 +932,10 @@ const forms = {
   // Sin esperar la respuesta acá: mientras Gemini piensa, el resto de la app sigue andando.
   chat: async (f, v) => { const t = v.text.trim(); if (t && !asking) tell([{ text: t.slice(0, 2000) }], t).catch(e => toast(e.message)) },
   gemini: async (f, v) => {
-    const key = v.key.trim() || data.settings.gemini?.key, model = v.model.trim() || Gemini.MODEL
-    if (!key) throw Error('Pegá la clave de AI Studio.')
-    await Gemini.check(key, model)
-    await commit('Gemini conectado', n => { n.settings.gemini = { key, model } }); render(); toast('Gemini conectado. Está en Anotar.')
+    const g = data.settings.gemini, key = v.key.trim() || g?.key, model = v.model.trim() || Gemini.MODEL, far = linked()
+    if (!key && !(far && g?.far)) throw Error('Pegá la clave de AI Studio.')
+    await Gemini.check(!far ? Gemini.direct(key, model)() : key ? Drive.secret(link, { secret: key, model }) : Drive.gemini(link, { model }))
+    await commit('Gemini conectado', n => { n.settings.gemini = far ? { model, far } : { key, model } }); render(); toast('Gemini conectado. Está en Anotar.')
   },
   drive: async (f, v) => {
     const url = v.url.trim(), once = link?.setup

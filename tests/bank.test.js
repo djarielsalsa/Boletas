@@ -30,3 +30,11 @@ test('dos boletas iguales de posibles: elige Ari, en cualquier orden', () => {
   for (const l of [[s(1, 'Ana'), s(2, 'Berta')], [s(2, 'Berta'), s(1, 'Ana')]]) { const r = B.compare(l, [x], 'Friseur', '2026-05'); eq.equal(r.ready.length, 1); eq.deepEqual(r.ready[0].options.map(o => o.id).sort(), [1, 2]) }
   eq.equal(B.compare([s(1, 'Ana'), s(2, 'Berta')], [{ ...x, who: 'Berta B.' }], 'Friseur', '2026-05').ready[0].f.r.id, 2); eq.equal(B.compare([s(1, 'Ana'), s(2, 'Berta')], [{ ...x, text: 'FR-2026-0001' }], 'Friseur', '2026-05').ready[0].options, undefined)
 })
+test('prueba de la mesa: formato alemán, dos cargos iguales, doble importación y 37 € de la caja al banco', () => {
+  const csv = '"Buchungsdatum";"Wertstellung";"Status";"Zahlungspflichtige*r";"Zahlungsempfänger*in";"Verwendungszweck";"Betrag (€)"\r\n"04.05.26";"04.05.26";"Gebucht";"Bareinzahlung";"Ich";"Einzahlung";"37,00"\r\n"05.05.26";"05.05.26";"Gebucht";"Ich";"Bank";"";"-1.234,56"\r\n"05.05.26";"05.05.26";"Gebucht";"Ich";"Bank";"";"-1.234,56"\r\n'
+  const data = { entries: [] }, sale = { id: 's', kind: 'sale', a: 'DJ', nr: 'DAL-2026-0001', name: 'Muster', d: '2026-05-03', issued: '2026-05-03', method: 'Bar', items: [{ q: 100, t: 'x', u: 3700 }], pay: [{ d: '2026-05-03', c: 3700 }] }
+  const move = { id: 'm', kind: 'move', a: 'DJ', name: 'Zur Bank', d: '2026-05-04', method: 'Bar', items: [{ q: 100, t: 'Zur Bank', u: 3700 }], pay: [{ d: '2026-05-04', c: -3700, m: 'Bar' }, { d: '2026-05-04', c: 3700, m: 'Überweisung' }] }
+  eq.equal(B.add(data, 'DJ', B.read(csv).lines, false), 3); eq.equal(B.add(data, 'DJ', B.read(csv).lines, false), 0)
+  const r = B.compare([sale, move], data.bank, 'DJ', '2026-05'); eq.deepEqual(r.same.map(p => p.f.r.id), ['m']); eq.equal(r.noSale.length, 0); eq.deepEqual(r.noCost.map(x => x.n), [-123456, -123456])
+  eq.equal(C.annual([sale, move], '2026'), 3700); eq.equal(C.journal([sale, move], 'DJ', '2026-05').income, 3700); eq.equal(C.closing([sale, move], 'DJ', '2026-05', 0).end, 0)
+})

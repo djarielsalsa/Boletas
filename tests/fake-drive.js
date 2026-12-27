@@ -3,6 +3,7 @@ const vm = require('node:vm')
 const iter = a => { let i = 0; return { hasNext: () => i < a.length, next: () => a[i++] } }
 module.exports = (code, tops = ['03.Friseur Rechnung', '02.Dj Rechnung ', 'Friseur Rechnung']) => {
   const mem = {}, byId = new Map(), books = new Map()
+  const net = { seen: [], held: false, busy: false, answer: () => ({}) }
   let ids = 0
   const node = o => { o.id = 'id' + ++ids; byId.set(o.id, o); return o }
   const blob = (bytes, type, name) => ({ bytes, type, name, getBytes: () => bytes, getContentType: () => type, getDataAsString: () => bytes.toString() })
@@ -27,8 +28,9 @@ module.exports = (code, tops = ['03.Friseur Rechnung', '02.Dj Rechnung ', 'Frise
   }
   const all = tops.map(n => new Folder(n)), get = id => { if (!byId.has(id)) throw Error('no existe'); return byId.get(id) }
   const ctx = {
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => mem[k] ?? null, setProperty: (k, v) => { mem[k] = v } }) },
+    LockService: { getScriptLock: () => ({ waitLock() { if (net.busy) throw Error('Lock timeout'); if (net.held) throw Error('bloqueo doble'); net.held = true }, releaseLock() { net.held = false } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => mem[k] ?? null, setProperty: (k, v) => { mem[k] = v }, deleteProperty: k => { delete mem[k] } }) },
+    UrlFetchApp: { fetch: (url, o) => { net.seen.push({ url, ...o, held: !!net.held }); const a = net.answer(url, o); return { getResponseCode: () => a.status || 200, getContentText: () => JSON.stringify(a.body || {}) } } },
     DriveApp: { getFolderById: get, getFileById: get, createFolder: n => { const f = new Folder(n); all.push(f); return f }, searchFolders: q => { const s = /contains "(.+?)"/.exec(q)[1].toLowerCase(); return iter(all.filter(f => f.name.toLowerCase().includes(s))) } },
     SpreadsheetApp: { openById: id => books.get(id), create: n => { const f = node(Object.assign(new Item(), { name: n, bytes: Buffer.alloc(0) })), tabs = [new Tab('Hoja 1')], b = { tabs, getId: () => f.id, getSheets: () => tabs, getSheetByName: x => tabs.find(t => t.name === x) || null, insertSheet: x => { const t = new Tab(x); tabs.push(t); return t }, setSpreadsheetLocale() {}, setSpreadsheetTimeZone() {} }; books.set(f.id, b); f.book = b; return b } },
     Utilities: { DigestAlgorithm: { SHA_256: 'sha256' }, computeDigest: (a, s) => [...require('node:crypto').createHash(a).update(s).digest()], base64Decode: s => Buffer.from(s, 'base64'), base64Encode: b => Buffer.from(b).toString('base64'), newBlob: blob, formatDate: (d, z, f) => d.toISOString().slice(0, 10) },
@@ -38,5 +40,5 @@ module.exports = (code, tops = ['03.Friseur Rechnung', '02.Dj Rechnung ', 'Frise
   const paths = (f, at = '') => [...f.files.filter(x => !x.trashed).map(x => at + x.name), ...f.dirs.flatMap(d => paths(d, at + d.name + '/'))]
   const raw = body => ctx.doPost({ postData: { contents: body } }).s
   const app = () => all.find(f => f.name === 'Buchhaltung App'), book = n => app().files.find(f => f.name === n)?.book
-  return { all, raw, paths, app, book, tab: (n, t) => book(n).tabs.find(x => x.name === t).rows }
+  return { net, mem, all, raw, paths, app, book, tab: (n, t) => book(n).tabs.find(x => x.name === t).rows }
 }

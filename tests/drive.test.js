@@ -11,7 +11,7 @@ function world(tops) {
 test('Drive: usa las carpetas que ya existen, también con nombres escritos distinto', () => {
   const w = world(), [fr, dj] = w.all
   fr.createFolder('FR-2026-A.B.').createFolder('09.Septiembre 2026'); dj.createFolder('DAL-2025 ').createFolder('DJ 11.2025')
-  eq.deepEqual(w.post({ ping: true }), { ok: true, version: 3, folders: ['03.Friseur Rechnung', '02.Dj Rechnung'] })
+  eq.deepEqual(w.post({ ping: true }), { ok: true, version: 4, folders: ['03.Friseur Rechnung', '02.Dj Rechnung'] })
   eq.deepEqual(w.post({ nr: 'FR-2026-0100', issued: '2026-09-02' }), { ok: true }); eq.deepEqual(w.post({ nr: 'DAL-2025-0009', issued: '2025-11-30' }), { ok: true })
   eq.deepEqual(w.paths(fr), ['FR-2026-A.B./09.Septiembre 2026/FR-2026-0100.pdf']); eq.deepEqual(w.paths(dj), ['DAL-2025 /DJ 11.2025/DAL-2025-0009.pdf'])
 })
@@ -45,6 +45,7 @@ test('Drive: comprobantes en su carpeta, sin repetir, y solo se leen los de la a
   const { file } = w.post(q); eq.equal(w.post(q).file, file); eq.deepEqual(w.paths(w.app()), ['Gastos/Eventos/2026/12/Laden  4 5.pdf'])
   eq.equal(Buffer.from(w.post({ op: 'get', id: 'g1', file }).body, 'base64').toString(), 'hola')
   eq.match(w.post({ op: 'get', id: 'otro', file }).error, /no es de la app/); eq.match(w.post({ ...q, type: 'text/html' }).error, /incompleto/)
+  eq.notEqual(w.post({ ...q, body: Buffer.from('otra foto').toString('base64') }).file, file); eq.equal(Buffer.from(w.post({ op: 'get', id: 'g1', file }).body, 'base64').toString(), 'hola', 'otra foto no reemplaza la primera')
 })
 test('Drive: la planilla lleva fechas y números de verdad y neutraliza fórmulas', () => {
   const w = world(), tabs = [{ name: 'Friseur', money: [2], rows: [['Nr.', '€', 'Datum'], ['=HYPERLINK("x")', 12.5, '2026-12-10']] }, { name: 'DJ-Events', money: [], rows: [['Nr.']] }]
@@ -61,4 +62,14 @@ test('Drive: cada aparato tiene su clave, el enlace sirve una vez y se puede qui
   eq.ok(w.send({ key: code, op: 'enroll', mine: B, name: 'Mac' }).ok); eq.match(w.send({ key: code, op: 'enroll', mine: X }).error, /ya se usó/); eq.ok(w.send({ key: B, op: 'pull', rev: 0 }).ok)
   const { devices } = w.send({ key: A, op: 'devices' }); eq.deepEqual(devices.map(d => [d.name, d.me]), [['iPhone', true], ['Mac', false]]); eq.ok(!JSON.stringify(devices).includes(B))
   eq.ok(w.send({ key: A, op: 'revoke', id: devices[1].id }).ok); eq.match(w.send({ key: B, op: 'pull', rev: 0 }).error, /permiso/); eq.match(w.send({ key: A, op: 'revoke', me: true }).error, /único/)
+})
+test('Drive: la clave de Gemini queda en Google, con tope por día y sin frenar a los otros aparatos', () => {
+  const w = world(), ask = more => w.post({ op: 'gemini', model: 'gemini-x', body: { contents: [] }, ...more })
+  eq.match(ask().error, /Falta la clave/); eq.match(w.send({ key: 'x', op: 'gemini', model: 'm', body: {} }).error, /permiso/); eq.match(w.send({ key: 'x', op: 'secret', secret: 'k', model: 'm' }).error, /permiso/)
+  w.net.answer = (url, o) => o.headers['x-goog-api-key'] === 'buena' ? { body: { candidates: [] } } : { status: 400, body: { error: {} } }
+  eq.equal(w.post({ op: 'secret', secret: 'buena', model: 'gemini-x' }).status, 200); eq.equal(w.post({ op: 'secret', secret: 'mala', model: 'gemini-x' }).status, 400); eq.equal(w.mem.GEMINI, 'buena', 'una clave mala no pisa la buena')
+  const r = ask(); eq.deepEqual(r, { ok: true, status: 200, out: { candidates: [] } }); const last = w.net.seen.at(-1); eq.ok(!last.url.includes('buena')); eq.equal(last.held, false); eq.match(last.url, /models\/gemini-x:generateContent$/)
+  eq.match(ask({ model: '../x' }).error, /modelo/); w.mem.ASKED = JSON.stringify({ day: new Date().toISOString().slice(0, 10), n: 300 }); const n = w.net.seen.length; eq.match(ask().error, /tope de hoy/); eq.equal(w.net.seen.length, n)
+  w.mem.ASKED = JSON.stringify({ day: '2020-01-01', n: 300 }); eq.ok(ask().ok); w.post({ op: 'secret' }); eq.match(ask().error, /Falta la clave/)
+  w.net.busy = true; eq.match(w.post({ op: 'pull', rev: 0 }).error, /ocupado/)
 })
