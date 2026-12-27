@@ -30,13 +30,14 @@ const step = m => console.log('ok  ' + m)
     await p.fill(`[name=address-${k}]`, `${k}\nMax Mustermann\nMusterstraße 1\n12345 Musterstadt`); await p.fill(`[name=tax-${k}]`, '00/000/00000'); await p.fill(`[name=bank-${k}]`, 'Musterbank'); await p.fill(`[name=iban-${k}]`, 'DE00 0000 0000 0000 0000 00')
   }
   await p.fill('[name=start-Friseur]', '166')
-  await p.click('summary:has-text("Productos")'); await p.fill('[name=products]', 'TP ; Testprodukt 200ML ; 10,00')
+  await p.click('summary:has-text("Productos")'); await p.fill('[name=products]', 'TP ; Testprodukt 200ML ; 10,00\nHX ; Haarspray extra ; 12,50\nSA ; Argan Shampoo ; 14')
   await p.click('text=Guardar ajustes'); await text(p, 'Ajustes guardados')
   step('ajustes')
 
   await tab(p, 'Boleta')
   await p.fill('[data-s=name]', 'Erika Müller-Łuć'); await p.fill('[data-s=codes]', 'w+hs+st'); await p.click('[data-act=codes]')
-  await p.selectOption('[data-change=product]', '0')
+  await p.click('#product'); eq.equal(await p.locator('#product-list button').count(), 3); await p.type('#product', 'champo'); eq.match(await p.locator('#product-list button').first().textContent(), /Argan Shampoo/); await shot(p, '0-productos')
+  await p.fill('#product', 'testp'); await p.click('#product-list button:has-text("Testprodukt")'); step('buscador de productos, también con errores al escribir')
   eq.match(await p.textContent('#sum'), /^37,00\s€$/); await shot(p, '1-boleta')
   await p.click('text=Revisar boleta'); await text(p, 'Emitir boleta'); await shot(p, '2-revisar')
   await p.evaluate(() => { const b = document.querySelector('[data-act=issue]'); b.click(); b.click() })
@@ -64,6 +65,12 @@ const step = m => console.log('ok  ' + m)
   await p.fill('[data-f=qt]', '2,5'); await p.fill('[data-f=t]', 'DJ Latino pro Stunde'); await p.fill('[data-f=ut]', '90'); await p.click('text=Revisar boleta'); await text(p, 'necesitan la dirección')
   await p.fill('[data-s=addr]', 'Musterweg 2\n12345 Musterstadt'); await p.click('text=Revisar boleta'); await text(p, '225,00 €'); await p.click('text=Emitir boleta'); await text(p, 'DAL-')
   step('DJ con horas y dirección obligatoria')
+
+  await tab(p, 'Boleta'); await p.click('[data-act=sale-area][data-v=Friseur]'); await p.click('[data-act=service]:text-is("sch")'); const price = p.locator('[data-f=ut]').first()
+  for (const [k, v] of [['1', '40'], ['2', '45'], ['3', '50'], ['4', '60'], ['55', '55'], ['7', '7']]) { await price.fill(k); eq.match(await p.textContent('#sum'), new RegExp('^' + v + ',00')); await price.blur(); eq.equal(await price.inputValue(), v) }
+  await p.click('[data-act=tier] >> nth=1'); eq.match(await p.textContent('#sum'), /^45,00/); await p.fill('[data-s=codes]', 'sch3'); await p.click('[data-act=codes]'); eq.match(await p.textContent('#sum'), /^95,00/); await shot(p, '0-damenschnitt')
+  await p.fill('#product', 'Bürste'); await p.keyboard.press('Enter'); eq.equal(await p.locator('.item').count(), 3); eq.equal(await p.locator('[data-f=k]').last().isChecked(), true)
+  for (let i = 0; i < 3; i++) await p.click('[data-act=remove] >> nth=0'); step('Damenschnitt: 1, 2, 3 y 4 ponen 40, 45, 50 y 60; otro número es el precio')
 
   const receipt = Buffer.from('%PDF-1.4 ficticio')
   const expense = async n => {
@@ -125,9 +132,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Ajustes'); await p.check('[data-form=live] input'); await p.click('button:has-text("Pasar a boletas definitivas")'); await text(p, 'número definitivo'); await issue(p, 'Echt'); await text(p, 'FR-' + new Date().getFullYear() + '-0166 guardada')
   await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await shot(p, '8-definitivo'); step('definitivas: empiezan en 0166 y no cuentan las pruebas')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.5.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.6.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.5.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'guardada'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('text=PDF de la boleta')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.6.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'guardada'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('text=PDF de la boleta')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

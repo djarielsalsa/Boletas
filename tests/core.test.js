@@ -129,3 +129,10 @@ test('paquete del mes: por fecha de emisión, gastos pagados después y comproba
   eq.equal(m.sales.length, 1); eq.deepEqual(m.missing.map(r => r.id), ['sin']); eq.equal(m.costs.length, 3)
   eq.equal(n.sales[0].stornoOf, m.sales[0].nr); eq.deepEqual(n.costs.map(r => r.id), ['luego'])
 })
+test('precios por número y buscador de productos', () => {
+  const sch = cat.find(s => s.code === 'sch'); eq.deepEqual(sch.tiers, [4000, 4500, 5000, 6000]); eq.deepEqual(cat.find(s => s.code === 'str').tiers, [])
+  eq.deepEqual(['1', '4', '5', '40', '52,50'].map(t => C.priceOf(t, sch.tiers)), [4000, 6000, 500, 4000, 5250]); eq.equal(C.priceOf('1'), 100)
+  const [x] = C.parseCodes('2sch4', cat); eq.equal(x.q, 200); eq.equal(x.u, 6000); eq.equal(C.parseCodes('sch', cat)[0].u, null); eq.equal(C.parseCodes('sch9', cat)[0].known, false)
+  const list = ['Haarspray', 'Argan Shampoo', 'Keratin Öl'].map(name => ({ code: '', name })), names = t => C.search(list, t).map(p => p.name)
+  eq.equal(names('').length, 3); eq.equal(names('sham')[0], 'Argan Shampoo'); eq.equal(names('champo')[0], 'Argan Shampoo'); eq.equal(names('ol')[0], 'Keratin Öl'); eq.deepEqual(names('zzz'), [])
+})

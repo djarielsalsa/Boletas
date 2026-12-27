@@ -117,8 +117,22 @@ function draftList() {
 const newSale = () => ({ id: uid(), step: 'edit', a: area === 'DJ' ? 'DJ' : 'Friseur', name: '', addr: '', d: today(), method: 'Bar', items: [], codes: '' })
 const catalog = () => Core.parseList(data.settings.catalog)
 const products = () => Core.parseList(data.settings.products || '')
+// La lista de Ajustes y, detrás, lo que ya se vendió alguna vez y no está en ella.
+function offers() {
+  const list = products(), seen = new Set(list.map(p => p.name.toLowerCase()))
+  for (const r of rows().toReversed()) if (r.kind === 'sale' && !r.stornoOf) for (const i of r.items) if (i.k === 'p' && !seen.has(i.t.toLowerCase())) { seen.add(i.t.toLowerCase()); list.push({ code: '', name: i.t, u: r.imported ? null : i.u }) }
+  return list
+}
+let found = []
+function showProducts() {
+  const box = $('product-list'), text = $('product').value.trim()
+  found = Core.search(offers(), text)
+  const more = text && !found.some(p => p.name.toLowerCase() === text.toLowerCase()) ? `<button type="button" data-act="product-new"><span>Agregar «${esc(text)}»<small>No está en la lista. Le ponés el precio vos.</small></span></button>` : ''
+  box.innerHTML = found.map((p, i) => `<button type="button" data-act="product" data-i="${i}"><span>${esc(p.name)}</span><b>${p.u == null ? '' : euro(p.u)}</b></button>`).join('') + more || '<p class="soft">Todavía no hay productos cargados. Escribí el nombre, o cargá la lista en Ajustes.</p>'
+  box.hidden = false
+}
 const unit = u => u == null ? '' : Core.plain(u).replace(',00', '')
-const addItem = i => sale.items.push({ qt: Core.qtyText(i.q), t: i.t, ut: unit(i.u), hint: i.hint || '', k: i.k || '', known: i.known !== false })
+const addItem = i => sale.items.push({ qt: Core.qtyText(i.q), t: i.t, ut: unit(i.u), hint: i.hint || '', tiers: i.tiers || [], k: i.k || '', known: i.known !== false })
 
 function saleView() {
   if (!sale) sale = newSale()
@@ -131,7 +145,7 @@ function saleView() {
     <label>Fecha del servicio<input type="date" data-s="d" value="${sale.d}" max="${today()}"></label>
     ${sale.a === 'Friseur' ? `<h2>Servicios</h2><div class="chips">${catalog().map((s, i) => `<button type="button" data-act="service" data-i="${i}">${esc(s.code)}</button>`).join('')}</div>
     <div class="row"><input class="grow" aria-label="Escribir códigos" placeholder="fb+kur+fön" data-s="codes" value="${esc(sale.codes)}" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" data-act="codes">Agregar</button></div>
-    ${products().length ? `<label>Producto<select data-change="product"><option value="">Elegir producto…</option>${products().map((p, i) => `<option value="${i}">${esc(p.name)}${p.u == null ? '' : ' · ' + euro(p.u)}</option>`).join('')}</select></label>` : ''}` : '<h2>Detalle</h2>'}
+    <label>Producto<input id="product" placeholder="Tocá o escribí el nombre" maxlength="60" autocorrect="off" spellcheck="false" enterkeyhint="done"></label><div id="product-list" class="list pick" hidden></div>` : '<h2>Detalle</h2>'}
     <div id="items">${sale.items.map(itemRow).join('')}</div>
     <button type="button" class="wide" data-act="blank">Agregar otro renglón</button>
     <div class="total"><span>Total</span><span id="sum" class="num"></span></div>
@@ -139,10 +153,10 @@ function saleView() {
     <button class="main wide">Revisar boleta</button></form><p></p>
     ${readOnly ? '' : `<button class="wide" data-act="draft-save">Guardar como borrador</button>`}${drafts().some(x => x.id === sale.id) ? '<p></p><button class="danger wide" data-act="draft-drop">Borrar este borrador</button>' : ''}`
 }
-const itemRow = (i, n) => `<div class="item"><label class="desc">Descripción<input data-n="${n}" data-f="t" maxlength="60" value="${esc(i.t)}"></label><label>Cant.<input data-n="${n}" data-f="qt" inputmode="decimal" value="${esc(i.qt)}"></label><label>Precio €<input data-n="${n}" data-f="ut" inputmode="decimal" value="${esc(i.ut)}"></label><label class="check"><input type="checkbox" data-n="${n}" data-f="k"${i.k ? ' checked' : ''}> Producto</label><button type="button" data-act="remove" data-i="${n}" aria-label="Quitar ${esc(i.t || 'renglón')}">✕</button>${i.hint ? `<small>Precio: ${esc(i.hint)}</small>` : ''}${i.known ? '' : '<small class="bad">Código que no conozco. Sale tal como está escrito.</small>'}</div>`
+const itemRow = (i, n) => `<div class="item"><label class="desc">Descripción<input data-n="${n}" data-f="t" maxlength="60" value="${esc(i.t)}"></label><label>Cant.<input data-n="${n}" data-f="qt" inputmode="decimal" value="${esc(i.qt)}"></label><label>Precio €<input data-n="${n}" data-f="ut"${i.tiers?.length ? ' data-change="tier"' : ''} inputmode="decimal" value="${esc(i.ut)}"></label><label class="check"><input type="checkbox" data-n="${n}" data-f="k"${i.k ? ' checked' : ''}> Producto</label><button type="button" data-act="remove" data-i="${n}" aria-label="Quitar ${esc(i.t || 'renglón')}">✕</button>${i.tiers?.length ? `<div class="tiers">${i.tiers.map((u, k) => `<button type="button" data-act="tier" data-i="${n}" data-k="${k}" aria-pressed="${i.ut === unit(u)}"><small>${k + 1}</small> ${unit(u)} €</button>`).join('')}</div>` : i.hint ? `<small>Precio: ${esc(i.hint)}</small>` : ''}${i.known ? '' : '<small class="bad">Código que no conozco. Sale tal como está escrito.</small>'}</div>`
 function formTotal(form) {
   let c = 0
-  for (const i of form.items) try { c += Core.lineTotal({ q: Core.quantity(i.qt), u: Core.money(i.ut) }) } catch {}
+  for (const i of form.items) try { c += Core.lineTotal({ q: Core.quantity(i.qt), u: Core.priceOf(i.ut, i.tiers) }) } catch {}
   return c
 }
 const totals = () => { $('sum').textContent = euro(formTotal(sale)) }
@@ -155,7 +169,7 @@ async function keepDraft(message) {
 function draft() {
   const items = sale.items.filter(i => i.t.trim() || i.ut.trim()).map(i => {
     if (!i.ut.trim()) throw Error(`Falta el precio de "${i.t}".`)
-    return { q: Core.quantity(i.qt), t: i.t.trim(), u: Core.money(i.ut), ...(i.k && { k: 'p' }) }
+    return { q: Core.quantity(i.qt), t: i.t.trim(), u: Core.priceOf(i.ut, i.tiers), ...(i.k && { k: 'p' }) }
   })
   const r = { id: sale.id, a: sale.a, name: sale.name.trim(), addr: sale.addr.trim(), d: sale.d, issued: today(), method: sale.method, items, test: isTest(), from: { ...data.settings.sender[sale.a] } }
   if (sale.codes.trim()) throw Error('Quedaron códigos sin agregar. Tocá "Agregar".')
@@ -267,14 +281,14 @@ function settingsView() {
     <div class="box"><h2>Copia de seguridad</h2><p class="soft">${s.lastBackup ? 'Última: ' + new Date(s.lastBackup).toLocaleString('es') : 'Todavía no hiciste ninguna.'} Va cifrada con tu clave e incluye los comprobantes.</p><button class="main wide" data-act="backup">Guardar copia</button><p></p><button class="wide" data-act="restore-screen">Abrir una copia</button></div>
     ${readOnly ? '' : `<form data-form="settings">${who('Friseur')}${who('DJ')}
     <details><summary>Datos de Privado</summary><label>Banco<input name="bank-Privado" value="${esc(s.sender.Privado?.bank)}"></label></details>
-    <details><summary>Servicios y precios</summary><p class="soft">Un servicio por línea: código ; nombre ; precio ; ayuda. Sin precio, la app lo pregunta.</p><textarea name="catalog" rows="15" spellcheck="false">${esc(s.catalog)}</textarea></details>
+    <details><summary>Servicios y precios</summary><p class="soft">Un servicio por línea: código ; nombre ; precio ; ayuda. Sin precio, la app lo pregunta. Si en la ayuda ponés 40 / 45 / 50 / 60, se eligen con 1, 2, 3 y 4.</p><textarea name="catalog" rows="15" spellcheck="false">${esc(s.catalog)}</textarea></details>
     <details><summary>Productos</summary><p class="soft">Un producto por línea: código ; nombre ; precio.</p><textarea name="products" rows="8" spellcheck="false">${esc(s.products)}</textarea></details>
     <label>Objetivo anual €<input name="target" inputmode="decimal" value="${Core.plain(s.target)}"></label><button class="main wide">Guardar ajustes</button></form>
     <details><summary>Traer boletas de la planilla</summary><form data-form="import"><p class="soft">Elegí el archivo, o copiá las filas de la hoja Friseur o DJ y pegalas acá. Las repetidas se saltean.</p><label>Archivo<input type="file" name="file" accept=".tsv,.txt,text/plain,text/tab-separated-values"></label><label>O pegá las filas<textarea name="text" rows="5"></textarea></label><button class="wide">Traer boletas</button></form></details>
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     <div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.5</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.6</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -285,7 +299,10 @@ const acts = {
   detail: b => detail(b.dataset.id),
   'sale-area': b => { sale.a = b.dataset.v; render() },
   method: b => { sale.method = b.dataset.v; render() },
-  service: b => { const s = catalog()[b.dataset.i]; addItem({ q: 100, t: s.name, u: s.u, hint: s.hint }); render() },
+  service: b => { const s = catalog()[b.dataset.i]; addItem({ q: 100, t: s.name, u: s.u, hint: s.hint, tiers: s.tiers }); render() },
+  tier: b => { const i = sale.items[b.dataset.i]; i.ut = unit(i.tiers[b.dataset.k]); render() },
+  product: b => { const p = found[b.dataset.i]; addItem({ q: 100, t: p.name, u: p.u, k: 'p' }); render() },
+  'product-new': () => { addItem({ q: 100, t: $('product').value.trim(), u: null, k: 'p' }); render() },
   codes: () => { Core.parseCodes(sale.codes, catalog()).forEach(addItem); sale.codes = ''; render() },
   blank: () => { addItem({ q: 100, t: '', u: null }); render() },
   remove: b => { sale.items.splice(b.dataset.i, 1); render() },
@@ -457,8 +474,13 @@ const forms = {
   }
 }
 const changes = {
+  // Escribir 2 en Damenschnitt pone 45. Sin redibujar, para no perder el toque siguiente.
+  tier: e => {
+    const i = sale.items[e.dataset.n]
+    try { i.ut = e.value = unit(Core.priceOf(e.value, i.tiers)) } catch { return }
+    e.closest('.item').querySelectorAll('[data-act=tier]').forEach(b => b.setAttribute('aria-pressed', unit(i.tiers[b.dataset.k]) === i.ut)); totals()
+  },
   month: e => { if (e.value) { month = e.value; render() } },
-  product: e => { if (e.value !== '') { const p = products()[e.value]; addItem({ q: 100, t: p.name, u: p.u, k: 'p' }); render() } },
   file: async e => {
     const f = e.files[0]
     if (!f) return
@@ -495,6 +517,9 @@ document.addEventListener('input', e => {
   }
   if (n) { sale.items[n][f] = f === 'k' ? e.target.checked ? 'p' : '' : v; totals() }
 })
+document.addEventListener('focusin', e => { if (e.target.id === 'product') showProducts(); else if ($('product-list') && !e.target.closest('#product-list')) $('product-list').hidden = true })
+document.addEventListener('input', e => { if (e.target.id === 'product') showProducts() })
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'product') { e.preventDefault(); $('product-list').querySelector('button')?.click() } })
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.s === 'codes') { e.preventDefault(); once(async () => acts.codes()) } })
 
 for (const e of ['online', 'offline']) addEventListener(e, () => {
