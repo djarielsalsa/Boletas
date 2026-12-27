@@ -34,7 +34,7 @@ async function commit(message, change, file) {
   const next = structuredClone(data), result = change(next)
   next.events.push({ at: new Date().toISOString(), text: typeof message === 'function' ? message(result) : message })
   await Store.save(next, file)
-  data = next
+  data = next; Pdf.setLogos(data.settings.logos)
   return result
 }
 const suppliers = () => data.settings.suppliers || []
@@ -69,7 +69,7 @@ function lockScreen(exists, restoring) {
         <button class="main wide">Empezar</button></form><button class="wide" data-act="restore-screen">Ya tengo una copia</button>`)
 }
 async function enter(d) {
-  data = d; readOnly = (await Store.role()) === 'consulta'
+  data = d; Pdf.setLogos(data.settings.logos); readOnly = (await Store.role()) === 'consulta'
   $('lock').hidden = true; $('lock').innerHTML = ''; $('app').hidden = false
   navigator.storage?.persist?.()
   go('home')
@@ -340,7 +340,7 @@ function closeView(a) {
 /* ---------- Ajustes ---------- */
 function settingsView() {
   const s = data.settings, y = today().slice(0, 4), S = k => s.sender[k]
-  const who = k => `<details><summary>Datos de ${label(k)} para la boleta</summary><label>Nombre y dirección<textarea name="address-${k}" maxlength="240">${esc(S(k).address)}</textarea></label><label>Steuernummer<input name="tax-${k}" value="${esc(S(k).tax)}"></label><label>Banco<input name="bank-${k}" value="${esc(S(k).bank)}"></label><label>IBAN<input name="iban-${k}" value="${esc(S(k).iban)}"></label>
+  const who = k => `<details><summary>Datos de ${label(k)} para la boleta</summary><label>Nombre y dirección<textarea name="address-${k}" maxlength="240">${esc(S(k).address)}</textarea></label><label>Steuernummer<input name="tax-${k}" value="${esc(S(k).tax)}"></label><label>Banco<input name="bank-${k}" value="${esc(S(k).bank)}"></label><label>IBAN<input name="iban-${k}" value="${esc(S(k).iban)}"></label>${k === 'DJ' ? `<label>Logo${S(k).logo ? ' (ya hay uno; elegí otro para cambiarlo)' : ''}<input type="file" name="logo-${k}" accept="image/*"></label>` : ''}
     <label>Primer número de ${y} en esta app<input name="start-${k}" inputmode="numeric" pattern="[0-9]{1,4}" value="${esc(s.start[`${Core.AREAS[k]}-${y}`] || 1)}"></label><label>Efectivo en caja al empezar €<input name="cash-${k}" inputmode="decimal" value="${Core.plain(s.cash[k] || 0)}"></label></details>`
   return `<h1>Ajustes</h1>
     <div class="box"><h2>Copia de seguridad</h2><p class="soft">${s.lastBackup ? 'Última: ' + new Date(s.lastBackup).toLocaleString('es') : 'Todavía no hiciste ninguna.'} Va cifrada con tu clave e incluye los comprobantes.</p><button class="main wide" data-act="backup">Guardar copia</button><p></p><button class="wide" data-act="restore-screen">Abrir una copia</button></div>
@@ -353,7 +353,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     <div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.9</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.10</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -525,10 +525,14 @@ const forms = {
     Core.parseList(v.products); if (!Core.parseList(v.catalog).length) throw Error('La lista de servicios está vacía.')
     const y = today().slice(0, 4), money = Object.fromEntries(['cash-Friseur', 'cash-DJ', 'target'].map(k => [k, Core.money(v[k])]))
     if (!money.target) throw Error('El objetivo anual no puede ser cero.')
+    const logo = {}
+    for (const k of ['Friseur', 'DJ']) if (v['logo-' + k]?.size) try { logo[k] = 'data:image/jpeg;base64,' + btoa(Array.from(new Uint8Array(await Pack.photo(v['logo-' + k], 800)), c => String.fromCharCode(c)).join('')) } catch { throw Error('No pude leer el logo. Usá una foto JPG o PNG.') }
     await commit('Ajustes cambiados', n => {
       const s = n.settings; s.catalog = v.catalog; s.combos = true; s.products = v.products; s.target = money.target
       for (const k of ['Friseur', 'DJ']) {
-        s.sender[k] = { address: v['address-' + k].trim(), tax: v['tax-' + k].trim(), bank: v['bank-' + k].trim(), iban: v['iban-' + k].trim() }
+        const logoId = logo[k] ? uid() : s.sender[k].logo
+        if (logo[k]) (s.logos ||= {})[logoId] = logo[k]
+        s.sender[k] = { ...(logoId && { logo: logoId }), address: v['address-' + k].trim(), tax: v['tax-' + k].trim(), bank: v['bank-' + k].trim(), iban: v['iban-' + k].trim() }
         s.start[`${Core.AREAS[k]}-${y}`] = Math.max(1, Number(v['start-' + k])); s.cash[k] = money['cash-' + k]
       }
       s.sender.Privado = { bank: v['bank-Privado'].trim() }
