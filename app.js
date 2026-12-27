@@ -296,7 +296,7 @@ function voiceState(on) {
   $('mic').textContent = on ? 'Escuchando… tocá para terminar' : '🎤 Dictar'; $('mic').setAttribute('aria-pressed', on)
 }
 function voiceKeyboard(why) {
-  $('voice').hidden = false; $('voice-help').textContent = `${why}Tocá el micrófono del teclado y hablá. Después tocá "Poner".`; $('heard').focus()
+  $('voice').hidden = false; $('voice-help').textContent = `${why}Tocá el micrófono del teclado y hablá. Cuando cierres el teclado, se carga solo.`; $('heard').focus()
 }
 function voiceApply() {
   const text = $('heard').value.trim()
@@ -511,7 +511,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     ${linked() ? '' : `<div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>`}
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.14</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.15</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -779,6 +779,15 @@ document.addEventListener('input', e => {
     }
   }
   if (n) { sale.items[n][f] = f === 'k' ? e.target.checked ? 'p' : '' : v; totals() }
+})
+// Con el micrófono del teclado: al cerrarlo se carga lo dictado, sin tocar "Poner".
+document.addEventListener('focusout', e => {
+  const box = e.target
+  if (box.id !== 'heard' || ear) return
+  setTimeout(() => {
+    const r = box.isConnected && !ear && document.activeElement !== box && box.value.trim() && understand(box.value.trim())
+    if (r && (r.items.length || r.name || r.method)) once(async () => voiceApply())
+  }, 400)
 })
 document.addEventListener('focusin', e => { if (e.target.id === 'product') showProducts(); else if ($('product-list') && !e.target.closest('#product-list')) $('product-list').hidden = true })
 document.addEventListener('input', e => { if (e.target.id === 'product') showProducts(); if (e.target.id === 'heard') voicePreview() })

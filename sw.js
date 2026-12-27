@@ -1,5 +1,5 @@
 // Guarda la app para usarla sin internet. Cambiar VERSION en cada publicación.
-const VERSION = 'buchhaltung-0.14.0'
+const VERSION = 'buchhaltung-0.15.0'
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'lib/core.js', 'lib/store.js', 'lib/pdf.js', 'lib/pack.js', 'lib/drive.js', 'lib/sync.js', 'lib/voice.js', 'vendor/pdf-lib.min.js', 'vendor/jspdf.umd.min.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png']
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))))
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('buchhaltung-') && k !== VERSION).map(k => caches.delete(k))))))

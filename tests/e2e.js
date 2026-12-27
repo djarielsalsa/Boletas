@@ -79,7 +79,7 @@ const step = m => console.log('ok  ' + m)
 
   // Voz: en la app instalada se dicta con el teclado; en el navegador escucha la app (acá, un micrófono de mentira).
   await p.evaluate(() => { deaf = true }); await p.click('#mic'); eq.equal(await p.evaluate(() => document.activeElement.id), 'heard'); await p.fill('#heard', 'Cliente Ana Muster, combo 2 mujer, color 60 y un Testprodukt, transferencia'); await text(p, 'Pago: Überweisung'); await shot(p, '0-voz')
-  await p.click('[data-act=voice-apply]'); eq.equal(await p.inputValue('[data-s=name]'), 'Ana Muster'); eq.match(await p.textContent('#sum'), /^115,00/); await shot(p, '0-voz-puesta'); while (await p.locator('[data-act=remove]').count()) await p.click('[data-act=remove] >> nth=0')
+  await p.evaluate(() => document.activeElement.blur()); await p.waitForSelector('.item >> nth=2'); eq.equal(await p.locator('.item').count(), 3); eq.equal(await p.inputValue('[data-s=name]'), 'Ana Muster'); eq.match(await p.textContent('#sum'), /^115,00/); await shot(p, '0-voz-puesta'); while (await p.locator('[data-act=remove]').count()) await p.click('[data-act=remove] >> nth=0')
   await p.evaluate(() => { deaf = false }); await p.click('#mic'); await text(p, 'Escuchando'); await p.evaluate(() => { ear1.onresult({ results: [[{ transcript: 'combo de hombre' }], [{ transcript: 'y combo tres mujer' }]] }) }); eq.match(await p.textContent('#understood'), /27,00.*50,00/); await p.click('#mic'); await p.waitForSelector('.item >> nth=1'); eq.match(await p.textContent('#sum'), /^77,00/)
   while (await p.locator('[data-act=remove]').count()) await p.click('[data-act=remove] >> nth=0')
   await p.click('#mic'); await p.evaluate(() => { ear1.onerror({ error: 'service-not-allowed' }); ear1.onend() }); await text(p, 'no me deja escuchar'); await p.fill('[data-s=name]', ''); step('voz: teclado, micrófono del navegador y permiso negado')
@@ -178,9 +178,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await now(p); eq.equal(fr().length, a1.length + 1); eq.ok(fr().includes(`FR-${year}-0170.pdf`))
   await m.reload(); await m.fill('[name=pass]', PASS); await m.click('text=Entrar'); await cloud(m); await tab(m, 'Libros'); await m.click('[data-act=book-tab][data-v=Libro]'); await save(m, () => m.click('[data-act=month-bills]')); await now(m); eq.equal(fr().length, a1.length + 1); step('cada boleta llega al Drive una sola vez, la haga quien la haga')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.14.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.15.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.14.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.15.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()
