@@ -1,6 +1,6 @@
 # Buchhaltung: plan y estado
 
-Versión 0.15. El Drive es la base: iPhone, Mac y Windows trabajan con los mismos datos. Cada boleta se guarda sola en el Drive, por área, año y mes. Boletas de Friseur y Eventos con los diseños propios. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
+Versión 0.16. Gemini como asistente dentro de la app. El Drive es la base: iPhone, Mac y Windows trabajan con los mismos datos. Cada boleta se guarda sola en el Drive, por área, año y mes. Boletas de Friseur y Eventos con los diseños propios. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
 
 ## Cómo funciona
 
@@ -16,6 +16,7 @@ Versión 0.15. El Drive es la base: iPhone, Mac y Windows trabajan con los mismo
 - Al cobrar en efectivo no se muestra ni se genera nada para el cliente. La boleta queda guardada y su PDF se puede sacar cuando haga falta.
 - A fin de mes sale un solo PDF para imprimir: portada con lo que falta, y por área Kasse, Bank, Journal, boletas y gastos con sus comprobantes.
 - Al crear un PDF de boletas, cada una se guarda en su propio archivo en el Drive, en la carpeta del área, el año y el mes de su fecha. Lo hace un programa de Apps Script en la cuenta de Ari (el código está en `lib/drive.js`): solo agrega, nunca reemplaza ni borra. Sin señal queda pendiente y la app reintenta. Las de prueba van a `TEST (se puede borrar)`.
+- Asistente (`lib/gemini.js`): Ari habla o escribe y Gemini arma la boleta en pantalla, pregunta lo que falta, prepara gastos y contesta sobre los libros. Las cuentas las hace la app. Gemini no puede anotar, cobrar ni anular: eso lo confirma Ari con un botón. La clave de Gemini va cifrada con los datos.
 - Empieza en modo prueba: boletas `TEST-` con la marca ENTWURF, que después no cuentan.
 - Una boleta emitida no se borra. Se anula con una Stornorechnung.
 - La ganancia es dinero cobrado menos dinero pagado. Mover dinero entre caja, banco y bolsillo no la cambia.
@@ -32,6 +33,7 @@ Versión 0.15. El Drive es la base: iPhone, Mac y Windows trabajan con los mismo
 | 4. Teléfono | Publicar, instalar en el iPhone, probar cámara, compartir e imprimir | Falta |
 | 5a. Boletas en Drive | PDF por área, año y mes con Apps Script | Programado y probado con un Drive simulado |
 | 5b. Drive como base | Varios aparatos, números sin repetir, planilla del año, comprobantes | Programado y probado con un Drive simulado |
+| 5c. Asistente | Gemini por voz o texto | Programado y probado con un Gemini simulado |
 | 6. Banco | Leer los extractos de las tres áreas y proponer coincidencias | Falta |
 | 7. Correos y calendario | Traer las facturas de los proveedores cargados, citas de solo lectura | Falta |
 
@@ -43,12 +45,13 @@ Versión 0.15. El Drive es la base: iPhone, Mac y Windows trabajan con los mismo
 - Formato de Kasse y Bank, y lista de Gegenkonto.
 - Cómo conservar los originales (GoBD) y las E-Rechnungen recibidas.
 
-## Límites de la 0.15
+## Límites de la 0.16
 
 - La dirección de Apps Script se puede abrir desde cualquier lado; sin la clave que genera la app no hace nada. La clave va cifrada en la app y dentro de la copia de seguridad.
 - Todavía no se probó con el Drive real ni con aparatos reales. La planilla y los comprobantes quedan legibles en el Drive; los datos de la app, cifrados.
 - Una boleta a medio escribir se pierde si se cierra la app sin tocar "Guardar como borrador".
 - Un PDF dañado o con contraseña no entra en el paquete: queda una hoja que lo avisa.
 - La voz la pasa a texto el navegador o el teclado del iPhone, no la app: según el aparato, el audio puede ir a Apple o a Google. En la app instalada en el iPhone se dicta con el micrófono del teclado, porque ahí el navegador no deja escuchar directamente.
+- A Google le llega lo que se le dice a Gemini, las listas de precios, la boleta en curso y, si se le pregunta por los libros, las líneas que encuentra (nombres e importes). No le llegan IBAN, Steuernummer ni comprobantes.
 - Los PDF y CSV exportados no van cifrados.
 - Las letras fuera del alfabeto de Europa occidental (ł, ś) salen sin su signo en el PDF.

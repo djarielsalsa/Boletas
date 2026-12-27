@@ -12,7 +12,7 @@ const server = http.createServer((q, s) => {
 const step = m => console.log('ok  ' + m)
 ;(async () => {
   await new Promise(r => server.listen(0, r))
-  const url = `http://localhost:${server.address().port}/`, browser = await chromium.launch(), errors = []
+  const url = `http://localhost:${server.address().port}/`, browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] }), errors = []
   const phone = async () => { const c = await browser.newContext({ ...devices['iPhone 14'], acceptDownloads: true }); c.setDefaultTimeout(8000); await c.addInitScript(() => { navigator.canShare = () => false; window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { window.ear1 = this } stop() { this.onend?.() } abort() { this.onend?.() } } }); return c }
   const page = async c => { const p = await c.newPage(); p.on('pageerror', e => errors.push(e.message)); p.on('console', m => m.type() === 'error' && errors.push(m.text())); p.on('dialog', d => d.accept()); await p.goto(url); return p }
   const shot = async (p, n) => shots && p.screenshot({ path: path.join(shots, n + '.png'), fullPage: true })
@@ -145,6 +145,22 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Ajustes'); await p.check('[data-form=live] input'); await p.click('button:has-text("Pasar a boletas definitivas")'); await text(p, 'número definitivo'); await issue(p, 'Echt'); await text(p, 'FR-' + new Date().getFullYear() + '-0166 anotada')
   await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await shot(p, '8-definitivo'); step('definitivas: empiezan en 0166 y no cuentan las pruebas')
 
+  // Asistente: un Gemini de mentira contesta lo que diga el guion.
+  const said = [], script = [], part = (...parts) => ({ candidates: [{ content: { role: 'model', parts } }] }), use = (name, args) => part({ functionCall: { id: 'f' + said.length, name, args }, thoughtSignature: 'x' })
+  await c1.grantPermissions(['microphone']); await c1.route('https://generativelanguage.googleapis.com/**', x => { const q = x.request(), bad = q.headers()['x-goog-api-key'] === 'mala'; if (q.method() === 'POST') said.push(JSON.parse(q.postData())); x.fulfill({ status: bad ? 400 : 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(bad ? { error: { details: [{ reason: 'API_KEY_INVALID' }] } } : q.method() === 'GET' ? {} : script.shift()) }) })
+  await tab(p, 'Ajustes'); await p.click('summary:has-text("Asistente Gemini")'); await p.fill('[name=key]', 'mala'); await p.click('text="Conectar Gemini"'); await text(p, 'no acepta esa clave'); eq.match(errors.splice(0).join(), /400/); await p.fill('[name=key]', 'buena'); await p.click('text="Conectar Gemini"'); await text(p, 'Gemini conectado.')
+  await tab(p, 'Anotar'); await p.click('text=Hablar con Gemini')
+  script.push(use('poner_boleta', { area: 'Friseur', cliente: 'echt', renglones: [{ descripcion: 'Damenschnitt', precio: 2 }, { descripcion: 'Färben' }] }), part({ text: '¿Cuánto fue el color?' }))
+  await p.click('#tape'); await text(p, 'Te escucho'); await p.waitForTimeout(900); await p.click('#tape'); await text(p, '¿Cuánto fue el color?'); await text(p, 'falta precio')
+  const clip = said[0].contents[0].parts[0].inlineData; eq.equal(clip.mimeType, 'audio/wav'); eq.ok(clip.data.length > 10000); eq.match(said[0].systemInstruction.parts[0].text, /Damenschnitt; 1 = 40,00, 2 = 45,00/); eq.ok(!JSON.stringify(said).includes('DE00')); eq.ok(!JSON.stringify(said).includes('00/000/00000'))
+  eq.deepEqual(said[1].contents[2].parts[0].functionResponse.response.falta, ['precio de Färben', 'confirmar la forma de pago']); await p.click('[data-act=chat-issue]'); await text(p, 'Falta el precio de')
+  script.push(use('poner_boleta', { area: 'Friseur', cliente: 'echt', pago: 'Bar', renglones: [{ descripcion: 'Damenschnitt', precio: 45 }, { descripcion: 'Färben', precio: 60 }] }), part({ text: 'Son 105 euros. Tocá Anotar en el libro. <b>x</b>' }))
+  await p.fill('[data-form=chat] [name=text]', 'sesenta, efectivo'); await p.click('text="Mandar"'); await text(p, 'Son 105 euros'); eq.equal(await p.locator('.chat b').count(), 0); await text(p, '105,00 €'); await shot(p, '19-gemini')
+  script.push(use('consultar', { desde: '2026-01-01', hasta: '2099-12-31', tipo: 'boletas' }), part({ text: 'Cobraste veinte euros.' })); await p.fill('[data-form=chat] [name=text]', '¿cuánto cobré?'); await p.click('text="Mandar"'); await text(p, 'Cobraste veinte'); const seenNow = said.at(-1).contents.at(-1).parts[0].functionResponse.response; eq.match(seenNow.cobrado_en_esas_fechas, /^20,00/); eq.equal(seenNow.boletas, 1)
+  script.push(use('poner_gasto', { area: 'Privado', proveedor: 'Rewe', importe: 12.5 }), part({ text: 'Falta la foto.' })); await p.fill('[data-form=chat] [name=text]', 'gasté 12,50 en Rewe'); await p.click('text="Mandar"'); await text(p, 'Falta la foto.'); await p.click('text=Revisar y agregar la foto'); eq.equal(await p.inputValue('[data-g=c]'), '12,50'); await p.fill('[data-g=name]', ''); await p.fill('[data-g=c]', '')
+  await tab(p, 'Anotar'); eq.equal(await p.inputValue('[data-s=name]'), 'Echt'); while (await p.locator('[data-act=remove]').count()) await p.click('[data-act=remove] >> nth=0'); await p.fill('[data-s=name]', ''); eq.equal(await p.evaluate(() => rows().length), 1)
+  step('Gemini: escucha, arma la boleta, pregunta lo que falta, contesta con las cuentas de la app y no anota solo')
+
   // El Drive como base: el código real de Apps Script corre contra un Drive de mentira.
   let g = null, fault = false, lose = false
   const URL2 = 'https://script.google.com/macros/s/AKtest/exec', drive = c => c.route('https://script.google.com/**', x => { if (fault) return x.abort(); const out = g.raw(x.request().postData()); if (lose && x.request().postData().includes('"op":"push"')) { lose = false; return x.abort() } x.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: out }) })
@@ -178,9 +194,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await now(p); eq.equal(fr().length, a1.length + 1); eq.ok(fr().includes(`FR-${year}-0170.pdf`))
   await m.reload(); await m.fill('[name=pass]', PASS); await m.click('text=Entrar'); await cloud(m); await tab(m, 'Libros'); await m.click('[data-act=book-tab][data-v=Libro]'); await save(m, () => m.click('[data-act=month-bills]')); await now(m); eq.equal(fr().length, a1.length + 1); step('cada boleta llega al Drive una sola vez, la haga quien la haga')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.15.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.16.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.15.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.16.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

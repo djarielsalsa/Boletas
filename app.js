@@ -220,13 +220,13 @@ async function enter({ link: l, ...d }) {
 
 /* ---------- Pantallas ---------- */
 const TABS = { home: 'Inicio', sale: 'Anotar', spend: 'Gasto', books: 'Libros', settings: 'Ajustes' }
-function go(t) { tab = t; render(); scrollTo(0, 0) }
+function go(t) { if (tape && t !== 'chat') { tape.dropped = true; tape.stop() } tab = t; render(); scrollTo(0, 0) }
 const cloudLine = () => linked() ? `<p class="soft" data-cloud role="status">${esc(cloud || 'Poniéndose al día con el Drive…')}</p>` : ''
 function render() {
   shown = null
   $('banner').textContent = readOnly ? 'Solo consulta · las boletas se hacen en el teléfono' : isTest() ? 'Modo prueba · las boletas salen como ENTWURF' : ''
-  $('tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}"${k === tab || (k === 'spend' && tab === 'suppliers') ? ' aria-current="page"' : ''}>${v}</button>`).join('')
-  $('view').innerHTML = { home, sale: saleView, spend: spendView, books: booksView, settings: settingsView, suppliers: suppliersView }[tab]()
+  $('tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}"${k === tab || (k === 'spend' && tab === 'suppliers') || (k === 'sale' && tab === 'chat') ? ' aria-current="page"' : ''}>${v}</button>`).join('')
+  $('view').innerHTML = { home, chat: chatView, sale: saleView, spend: spendView, books: booksView, settings: settingsView, suppliers: suppliersView }[tab]()
   if (tab === 'sale' && sale?.step === 'edit') totals()
 }
 const seg = (act, value, options) => `<div class="seg">${options.map(o => `<button type="button" data-act="${act}" data-v="${o}" aria-pressed="${o === value}">${label(o)}</button>`).join('')}</div>`
@@ -256,6 +256,99 @@ function home() {
 function draftList() {
   const list = drafts()
   return list.length ? `<h2>Borradores sin número</h2><p class="soft">Todavía no están en el libro ni cuentan en la caja. Tocá uno para anotarlo con internet.</p><div class="list">${list.map(x => `<button data-act="draft-open" data-id="${x.id}"><span>${esc(x.name || 'Sin nombre')}<small>${label(x.a)} · ${de(x.d)}</small></span><b>${euro(formTotal(x))}</b></button>`).join('')}</div>` : ''
+}
+
+/* ---------- Asistente ---------- */
+// La conversación vive solo mientras la app está abierta: no se guarda ni se sincroniza.
+let talk = { lines: [], history: [] }, asking = false, tape = null, spending = false
+const areaKey = a => a === 'Eventos' ? 'DJ' : a
+function chatView() {
+  if (!data.settings.gemini?.key) return '<h1>Asistente</h1><p>Primero conectá Gemini en Ajustes.</p><button class="main wide" data-tab="settings">Ir a Ajustes</button>'
+  const ready = sale && (sale.items.length || sale.name)
+  return `<h1>Asistente</h1>
+    <div class="chat" role="log" aria-live="polite">${talk.lines.length ? talk.lines.map(l => `<p class="${l.me ? 'me' : ''}">${esc(l.t).replaceAll('\n', '<br>')}</p>`).join('') : '<p>Contame qué hiciste y armo la boleta. También podés preguntarme, por ejemplo, cuánto falta cobrar.</p>'}${asking ? '<p>Pensando…</p>' : ''}</div>
+    ${ready ? `<div class="box"><div class="row between"><b>${esc(sale.name || 'Falta el cliente')}</b><span>${label(sale.a)} · ${sale.method}</span></div><small>${de(sale.d)}</small>${sale.items.map(i => `<div class="row between"><span class="grow">${i.qt === '1' ? '' : esc(i.qt) + ' × '}${esc(i.t)}</span><b class="num">${i.ut ? esc(i.ut) + ' €' : '<span class="bad">falta precio</span>'}</b></div>`).join('')}
+      <div class="total"><span>Total</span><span class="num">${euro(formTotal(sale))}</span></div><button class="main wide" data-act="chat-issue">Anotar en el libro</button><p></p><button class="wide" data-tab="sale">Cambiar a mano</button></div>` : ''}
+    ${spending && spend ? `<div class="box"><b>Gasto: ${esc(spend.name)}</b><p>${esc(spend.c || 'falta el importe')} € · ${label(spend.a)} · ${esc(spend.text)}</p><button class="main wide" data-tab="spend">Revisar y agregar la foto</button></div>` : ''}
+    <button class="wide mic" id="tape" data-act="tape" aria-pressed="${!!tape}"${asking ? ' disabled' : ''}>${tape ? 'Te escucho… tocá para mandar' : '🎤 Tocá y hablá'}</button>
+    <form data-form="chat" class="row"><input class="grow" name="text" aria-label="Escribir a Gemini" placeholder="O escribí acá" autocomplete="off" enterkeyhint="send"><button${asking ? ' disabled' : ''}>Mandar</button></form>
+    <div class="row between"><label class="check"><input type="checkbox" data-change="aloud"${localStorage.getItem('leer') === 'no' ? '' : ' checked'}> Leer la respuesta cuando hablo</label>${talk.lines.length ? '<button data-act="chat-new">Empezar de nuevo</button>' : ''}</div>`
+}
+const chatContext = () => {
+  const price = s => s.u != null ? Core.plain(s.u) : s.tiers?.length ? s.tiers.map((u, i) => `${i + 1} = ${Core.plain(u)}`).join(', ') : 'preguntar' + (s.hint ? ` (${s.hint})` : '')
+  const now = sale ? { area: label(sale.a), cliente: sale.name, pago: sale.method, fecha: sale.d, tiene_direccion: !!sale.addr, renglones: sale.items.map(i => ({ descripcion: i.t, cantidad: i.qt, precio: i.ut || null })) } : 'vacía'
+  return { today: `${new Date().toLocaleDateString('es', { weekday: 'long' })} ${today()}`, services: catalog().map(s => `${s.name}${CHIP[s.code] ? ` (${CHIP[s.code]})` : ''}; ${price(s)}`).join('\n'), products: products().map(p => `${p.name}; ${price(p)}`).join('\n'), sale: JSON.stringify(now) }
+}
+// Lo que manda Gemini se revisa como si lo hubiera escrito una persona apurada.
+const cents = (x, max = 1e7) => { const c = Math.round(Number(x) * 100); return x != null && Number.isFinite(c) && c >= 0 && c <= max ? c : null }
+const day = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && !isNaN(Date.parse(d)) && d <= today() ? d : null
+const short = (s, n) => String(s ?? '').trim().slice(0, n)
+const chatTools = {
+  poner_boleta(x) {
+    const a = areaKey(x.area) === 'DJ' ? 'DJ' : 'Friseur', name = short(x.cliente, 80), known = rows().find(r => r.kind === 'sale' && Core.flat(r.name) === Core.flat(name))?.name
+    if (!Array.isArray(x.renglones) || x.renglones.length > 40) throw Error('Faltan los renglones.')
+    const items = x.renglones.map(i => {
+      const t = short(i.descripcion, 60), hit = l => l.find(s => Core.flat(s.name) === Core.flat(t)), s = a === 'Friseur' && !i.producto && hit(catalog()), p = !s && hit(offers()), q = cents(i.cantidad ?? 1, 1e5), u = cents(i.precio)
+      if (!t || !q) throw Error('Un renglón no tiene descripción o cantidad.')
+      return { q, t: (s || p)?.name || t, u: u != null ? Core.priceOf(unit(u), s?.tiers || []) : (s || p)?.u ?? null, hint: s?.hint, tiers: s?.tiers, k: p || i.producto ? 'p' : '' }
+    })
+    if (!sale || sale.step === 'review') sale = { ...(sale || newSale()), step: 'edit' }
+    const other = name && Core.flat(name) !== Core.flat(sale.name)
+    Object.assign(sale, { a, items: [], codes: '', ...(name && { name: known || name }), ...(x.direccion ? { addr: short(x.direccion, 200) } : other && { addr: '' }), ...(day(x.fecha) && { d: x.fecha }), ...(['Bar', 'Überweisung'].includes(x.pago) && { method: x.pago }) })
+    items.forEach(addItem); knownAddress()
+    const miss = [!sale.name && 'cliente', !items.length && 'servicios', ...items.filter(i => i.u == null).map(i => 'precio de ' + i.t), a === 'DJ' && !sale.addr && 'dirección', x.fecha && !day(x.fecha) && 'una fecha válida que no sea futura', !x.pago && 'confirmar la forma de pago'].filter(Boolean)
+    return { total: euro(formTotal(sale)), renglones: sale.items.map(i => ({ descripcion: i.t, cantidad: i.qt, precio: i.ut || null })), pago: sale.method, fecha: sale.d, falta: miss }
+  },
+  poner_gasto(x) {
+    const c = cents(x.importe), old = suppliers().find(s => Core.flat(s.name) === Core.flat(short(x.proveedor, 80)))
+    if (spend?.file && !spending) throw Error('Ari tiene otro gasto a medio cargar. Pedile que lo termine primero.')
+    spend = { ...newSpend(), file: spend?.file || null, a: ['Friseur', 'DJ', 'Privado'].includes(areaKey(x.area)) ? areaKey(x.area) : 'Friseur', name: old?.name || short(x.proveedor, 80), text: short(x.que, 80) || old?.text || '', c: c ? Core.plain(c) : '', d: day(x.fecha) || today(), method: ['Bar', 'Überweisung'].includes(x.pago) ? x.pago : old?.method || 'Bar', account: old?.account || '' }
+    spending = true
+    return { listo: true, falta: [!c && 'importe', !spend.text && 'qué se compró', !x.pago && !old && 'forma de pago', 'foto del comprobante'].filter(Boolean) }
+  },
+  consultar(x) {
+    const from = String(x.desde), to = String(x.hasta), a = x.area && areaKey(x.area), q = Core.flat(short(x.buscar, 60)), all = rows().filter(r => ['sale', 'expense'].includes(r.kind) && (!a || r.a === a) && (!x.tipo || (x.tipo === 'gastos') === (r.kind === 'expense')) && (!q || Core.flat([r.name, r.nr, ...r.items.map(i => i.t)].join(' ')).includes(q)))
+    if (![from, to].every(d => /^\d{4}-\d\d-\d\d$/.test(d))) throw Error('Las fechas van como AAAA-MM-DD.')
+    const inside = d => d >= from && d <= to, found = all.filter(r => (x.pendientes ? left(r) > 0 : true) && inside(r.d)).sort((p, r) => r.d.localeCompare(p.d)), of = k => found.filter(r => r.kind === k), f = Core.flows(all).filter(y => inside(y.d)), sum = k => Core.sum(f.filter(y => y.r.kind === k).map(y => y.n))
+    return { modo: isTest() ? 'datos de prueba' : 'datos reales', cobrado_en_esas_fechas: euro(sum('sale')), pagado_en_gastos_en_esas_fechas: euro(0 - sum('expense')), boletas: of('sale').length, total_boletas: euro(Core.sum(of('sale').map(total))), falta_cobrar: euro(Core.sum(of('sale').map(left))), gastos: of('expense').length, total_gastos: euro(Core.sum(of('expense').map(total))), falta_pagar: euro(Core.sum(of('expense').map(left))),
+      lineas: found.slice(0, 40).map(r => ({ fecha: r.d, numero: r.nr, nombre: r.name, area: label(r.a), que: r.items.map(i => i.t).join(' + '), total: euro(total(r)), falta: left(r) ? euro(left(r)) : undefined })), ...(found.length > 40 && { aviso: `Hay ${found.length} líneas; van las 40 últimas. Los totales son de todas.` }) }
+  }
+}
+const showChat = () => { if (tab !== 'chat') return; render(); document.querySelector('.chat').lastElementChild?.scrollIntoView({ block: 'nearest' }) }
+async function tell(parts, line, spoken) {
+  if (asking) return
+  if (readOnly) throw Error('Este aparato es solo de consulta.')
+  const mine = talk, g = data.settings.gemini
+  asking = true; mine.lines.push({ me: true, t: line }); showChat()
+  try {
+    const r = await Gemini.ask({ key: g.key, model: g.model || Gemini.MODEL, history: mine.history, parts, context: chatContext, run: (n, x) => { if (mine !== talk) return { error: 'Ari empezó otra conversación.' }; if (!Object.hasOwn(chatTools, n)) throw Error('Esa herramienta no existe.'); return chatTools[n](x) } })
+    mine.history = r.history; mine.lines.push({ t: r.text })
+    if (spoken && mine === talk && localStorage.getItem('leer') !== 'no') say(r.text)
+  } catch (e) { mine.lines.push({ t: e.message }) } finally { asking = false; showChat() }
+}
+function say(t) {
+  if (!window.speechSynthesis) return
+  speechSynthesis.cancel()
+  const u = new SpeechSynthesisUtterance(t); u.lang = 'es-ES'; speechSynthesis.speak(u)
+}
+async function record() {
+  if (tape) return tape.stop()
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw Error('Este navegador no deja grabar. Usá el micrófono del teclado en el recuadro de abajo.')
+  // El iPhone solo deja hablar después si se lo despierta dentro del toque.
+  if (window.speechSynthesis) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance('')) }
+  let stream
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }) } catch { throw Error('No tengo permiso para el micrófono. Activalo, o usá el micrófono del teclado en el recuadro de abajo.') }
+  const chunks = [], me = tape = new MediaRecorder(stream), end = setTimeout(() => me.state === 'recording' && me.stop(), 90000), at = Date.now()
+  me.ondataavailable = e => chunks.push(e.data)
+  me.onstop = async () => {
+    clearTimeout(end); stream.getTracks().forEach(t => t.stop()); tape = null; showChat()
+    if (me.dropped || tab !== 'chat') return
+    if (Date.now() - at < 600) return toast('Fue muy corto. Tocá, hablá y volvé a tocar.')
+    let part
+    try { part = await Gemini.audio(new Blob(chunks, { type: me.mimeType })) } catch { return toast('No pude leer la grabación. Probá otra vez o escribila.') }
+    tell([part], '🎤 Mensaje de voz', true).catch(e => toast(e.message))
+  }
+  me.start(); showChat()
 }
 
 /* ---------- Boleta ---------- */
@@ -333,6 +426,7 @@ function saleView() {
   if (sale.step === 'review') return reviewView()
   const names = [...new Map(data.entries.filter(r => r.kind === 'sale' && r.a === sale.a).map(r => [r.name.toLowerCase(), r.name])).values()]
   return `<h1>Anotar</h1>${seg('sale-area', sale.a, ['Friseur', 'DJ'])}
+    ${data.settings.gemini?.key && !readOnly ? '<button type="button" class="main wide mic" data-tab="chat">✨ Hablar con Gemini</button>' : ''}
     <button type="button" id="mic" class="wide mic" data-act="voice" aria-pressed="false">🎤 Dictar</button>
     <div id="voice" class="box" hidden>${canListen() ? seg('voice-lang', localStorage.getItem('voz') || 'Español', ['Español', 'Deutsch']) : ''}<p id="voice-help" class="soft"></p><textarea id="heard" aria-label="Lo que dijiste" rows="2"></textarea><div id="understood"></div><button type="button" class="main wide" data-act="voice-apply">Poner</button></div>
     <form data-form="review" autocomplete="off">
@@ -495,6 +589,11 @@ function driveBox() {
     <p>4. Copiá la dirección de la aplicación web y pegala acá.</p>
     <form data-form="drive"><label>Dirección que termina en /exec<input name="url" type="url" required autocapitalize="off" spellcheck="false" value="${esc(link?.url)}"></label><button class="main wide">Conectar</button></form></details>`
 }
+function geminiBox(g) {
+  return `<details><summary>Asistente Gemini${g?.key ? ' · conectado' : ''}</summary>${g?.key ? '' : '<p>1. Entrá en aistudio.google.com/apikey con tu cuenta y creá una clave.</p><p>2. Ahí mismo tocá "Set up billing": en Europa hace falta una cuenta con pago.</p><p>3. Pegá la clave acá.</p>'}
+    <p class="soft">A Google le llegan tu voz o lo que escribas, tus listas de precios y la boleta que estás armando. Si le preguntás por tus libros, también las líneas que encuentre, con nombres e importes. No le llegan tu IBAN, tu Steuernummer ni los comprobantes.</p>
+    <form data-form="gemini" autocomplete="off"><label>Clave${g?.key ? ' (hay una guardada; pegá otra para cambiarla)' : ''}<input type="password" name="key" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label>Modelo<input name="model" autocapitalize="off" spellcheck="false" value="${esc(g?.model || Gemini.MODEL)}"></label><button class="wide">${g?.key ? 'Guardar' : 'Conectar Gemini'}</button></form>${g?.key ? '<p></p><button class="danger wide" data-act="gemini-off">Quitar la clave</button>' : ''}</details>`
+}
 function settingsView() {
   const s = data.settings, y = today().slice(0, 4), S = k => s.sender[k]
   const who = k => `<details><summary>Datos de ${label(k)} para la boleta</summary><label>Nombre y dirección<textarea name="address-${k}" maxlength="240">${esc(S(k).address)}</textarea></label><label>Steuernummer<input name="tax-${k}" value="${esc(S(k).tax)}"></label><label>Banco<input name="bank-${k}" value="${esc(S(k).bank)}"></label><label>IBAN<input name="iban-${k}" value="${esc(S(k).iban)}"></label><label>Logo${S(k).logo ? ' (ya hay uno; elegí otro para cambiarlo)' : ''}<input type="file" name="logo-${k}" accept="image/*"></label>
@@ -508,10 +607,11 @@ function settingsView() {
     <label>Objetivo anual €<input name="target" inputmode="decimal" value="${Core.plain(s.target)}"></label><button class="main wide">Guardar ajustes</button></form>
     <details><summary>Traer boletas de la planilla</summary><form data-form="import"><p class="soft">Elegí el archivo, o copiá las filas de la hoja Friseur o DJ y pegalas acá. Las repetidas se saltean.</p><label>Archivo<input type="file" name="file" accept=".tsv,.txt,text/plain,text/tab-separated-values"></label><label>O pegá las filas<textarea name="text" rows="5"></textarea></label><button class="wide">Traer boletas</button></form></details>
     ${driveBox()}
+    ${readOnly ? '' : geminiBox(s.gemini)}
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     ${linked() ? '' : `<div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>`}
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.15</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.16</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -524,6 +624,10 @@ const acts = {
   'sale-area': b => { sale.a = b.dataset.v; render() },
   method: b => { sale.method = b.dataset.v; render() },
   service: b => { const s = catalog()[b.dataset.i]; addItem({ q: 100, t: s.name, u: s.u, hint: s.hint, tiers: s.tiers }); render() },
+  tape: () => record(),
+  'chat-new': () => { talk = { lines: [], history: [] }; spending = false; window.speechSynthesis?.cancel(); render() },
+  'chat-issue': async () => { if (asking) throw Error('Esperá a que Gemini termine.'); draft(); await acts.issue() },
+  'gemini-off': async () => { if (!confirm('¿Quitar la clave de Gemini de la app?')) return; await commit('Gemini desconectado', n => { delete n.settings.gemini }); render() },
   voice: () => listen(),
   'voice-apply': () => { if (ear) ear.stop(); else voiceApply() },
   'voice-lang': b => { localStorage.setItem('voz', b.dataset.v); document.querySelectorAll('[data-act=voice-lang]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (ear) { ear.onend = null; ear.abort(); ear = null; listen() } },
@@ -673,7 +777,7 @@ const forms = {
     const dup = Core.duplicates(data, { ...x, kind: 'expense' })
     if (dup.length && !confirm(`Ya hay un gasto parecido: ${dup[0].name}, ${de(dup[0].d)}, ${euro(total(dup[0]))}. ¿Guardarlo igual?`)) return
     await commit(`Gasto ${x.name} · ${euro(x.c)}`, n => Core.addExpense(n, x), file && { id: s.id, bytes: file.bytes, type: file.type })
-    spend = null; area = x.a; month = x.d.slice(0, 7); go('home'); toast('Gasto guardado.')
+    spend = null; spending = false; area = x.a; month = x.d.slice(0, 7); go('home'); toast('Gasto guardado.')
   },
   supplier: async (f, v) => {
     const id = supplier.id || uid(), x = { id, name: v.name.trim(), email: v.email.trim().toLowerCase(), a: v.a, method: v.method, text: v.text.trim(), account: v.account.trim() }
@@ -698,6 +802,14 @@ const forms = {
     if (!res.added) throw Error(res.repeated ? 'Esas boletas ya estaban cargadas.' : 'No encontré boletas en ese texto. ' + res.bad.slice(0, 3).join(' · '))
     await commit(`Planilla: ${res.added} boletas`, n => Core.importSheet(n, text, catalog(), isTest(), uid))
     go('home'); toast(`${res.added} boletas cargadas.${res.repeated ? ` ${res.repeated} ya estaban.` : ''}${res.bad.length ? ' No pude leer: ' + res.bad.join(' · ') : ''}`)
+  },
+  // Sin esperar la respuesta acá: mientras Gemini piensa, el resto de la app sigue andando.
+  chat: async (f, v) => { const t = v.text.trim(); if (t && !asking) tell([{ text: t.slice(0, 2000) }], t).catch(e => toast(e.message)) },
+  gemini: async (f, v) => {
+    const key = v.key.trim() || data.settings.gemini?.key, model = v.model.trim() || Gemini.MODEL
+    if (!key) throw Error('Pegá la clave de AI Studio.')
+    await Gemini.check(key, model)
+    await commit('Gemini conectado', n => { n.settings.gemini = { key, model } }); render(); toast('Gemini conectado. Está en Anotar.')
   },
   drive: async (f, v) => {
     const url = v.url.trim(), key = link?.key
@@ -741,6 +853,7 @@ const forms = {
   }
 }
 const changes = {
+  aloud: e => { localStorage.setItem('leer', e.checked ? 'si' : 'no'); if (!e.checked) window.speechSynthesis?.cancel() },
   // Escribir 2 en Damenschnitt pone 45. Sin redibujar, para no perder el toque siguiente.
   tier: e => {
     const i = sale.items[e.dataset.n]
