@@ -2,7 +2,9 @@
 const { chromium, devices } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), eq = require('node:assert/strict')
 const root = path.join(__dirname, '..'), shots = process.argv[2], PASS = 'clave-de-prueba'
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
+let down = false
 const server = http.createServer((q, s) => {
+  if (down) return q.socket.destroy()
   const f = path.join(root, q.url === '/' ? 'index.html' : decodeURI(q.url.split('?')[0]))
   fs.readFile(f, (e, b) => { s.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'text/plain' }); s.end(e ? '' : b) })
 })
@@ -23,7 +25,7 @@ const step = m => console.log('ok  ' + m)
 
   await tab(p, 'Ajustes')
   for (const k of ['Friseur', 'DJ']) {
-    await p.click(`text=Datos de ${k} para la boleta`)
+    await p.click(`text=Datos de ${k === 'DJ' ? 'Eventos' : k} para la boleta`)
     await p.fill(`[name=address-${k}]`, `${k}\nMax Mustermann\nMusterstraße 1\n12345 Musterstadt`); await p.fill(`[name=tax-${k}]`, '00/000/00000'); await p.fill(`[name=bank-${k}]`, 'Musterbank'); await p.fill(`[name=iban-${k}]`, 'DE00 0000 0000 0000 0000 00')
   }
   await p.fill('[name=start-Friseur]', '166')
@@ -88,8 +90,22 @@ const step = m => console.log('ok  ' + m)
   step('dos ventanas no repiten número'); await q.close()
 
   await p.evaluate(() => navigator.serviceWorker.ready); await p.reload(); await p.waitForFunction(() => navigator.serviceWorker.controller)
-  await c1.setOffline(true); server.closeAllConnections(); await p.reload(); await p.fill('[name=pass]', PASS); await p.click('text=Entrar'); await issue(p, 'Ohne Netz'); await text(p, 'guardada'); await p.click('[data-act=pdf]'); await c1.setOffline(false)
-  step('sin internet: reinicia, emite y hace el PDF')
+  await c1.setOffline(true); server.closeAllConnections(); await p.reload(); await p.fill('[name=pass]', PASS); await p.click('text=Entrar'); await text(p, 'Este mes'); const before = await p.locator('.list button').count()
+  await tab(p, 'Boleta'); await p.fill('[data-s=name]', 'Ohne Netz'); await p.fill('[data-s=codes]', 'hs'); await p.click('[data-act=codes]'); await p.click('text=Revisar boleta'); await text(p, 'Sin internet no se asigna número'); await shot(p, '10-sin-internet')
+  await p.click('[data-act=issue]'); await text(p, 'quedó como borrador'); await text(p, 'Borradores sin número'); await shot(p, '11-borrador'); eq.equal(await p.locator('.list button').count(), before + 1)
+  await p.click('.list button:has-text("Erika")'); await p.click('[data-act=pdf]')
+  await p.click('summary:has-text("Anular")'); await p.fill('[name=reason]', 'Test'); await p.click('button:has-text("Anular")'); await text(p, 'hace falta internet')
+  step('sin internet: reinicia, guarda borrador sin número, muestra PDF ya emitidos y no anula')
+  await p.reload(); await p.fill('[name=pass]', PASS); await p.click('text=Entrar'); await text(p, 'Borradores sin número'); step('el borrador sigue al cerrar y abrir')
+  await c1.setOffline(false); down = true; await p.click('[data-act=draft-open]'); await p.click('text=Revisar boleta'); await p.click('[data-act=issue]'); await text(p, 'quedó como borrador'); down = false; eq.match(errors.splice(0).join(), /^Failed to load resource: net::ERR_EMPTY_RESPONSE$/); step('con wifi pero sin respuesta del servidor: sigue como borrador')
+  await p.click('[data-act=draft-open]'); eq.equal(await p.inputValue('[data-s=name]'), 'Ohne Netz'); await p.click('text=Revisar boleta'); await p.evaluate(() => { const b = document.querySelector('[data-act=issue]'); b.click(); b.click() }); await text(p, 'guardada'); await tab(p, 'Inicio')
+  eq.equal(await p.locator('text=Borradores sin número').count(), 0); eq.equal(await p.locator('.list button:has-text("Ohne Netz")').count(), 1); step('vuelve internet: el borrador se emite una sola vez')
+  await tab(p, 'Boleta'); await p.fill('[data-s=name]', 'A medias'); await p.click('text=Guardar como borrador'); await text(p, 'Borrador guardado'); await p.click('[data-act=draft-open]'); await p.click('text=Borrar este borrador'); await text(p, 'Borrador borrado'); eq.equal(await p.locator('[data-act=draft-open]').count(), 0); step('borrador incompleto: guardar y borrar')
+
+  await tab(p, 'Gasto'); await p.click('[data-act=spend-area][data-v=Privado]'); await p.fill('[data-g=name]', 'Privatladen'); await p.fill('[data-g=c]', '12,34'); await p.fill('[data-g=text]', 'Privat'); await p.click('[data-act=spend-method][data-v=Überweisung]'); await p.click('text=Guardar gasto'); await text(p, 'Gasto guardado'); await shot(p, '12-privado')
+  await tab(p, 'Libros'); await text(p, 'Gastos privados'); eq.equal(await p.locator('[data-act=book-tab]').count(), 2); eq.match(await p.textContent('.total .num'), /^12,34/); await p.click('[data-act=book-tab][data-v=Cierre]'); await text(p, 'Gastos sin comprobante'); await shot(p, '13-cierre-privado')
+  const month = await save(p, () => p.click('[data-act=package]')); eq.ok(path.basename(month).includes('Steuerberater')); eq.equal((fs.readFileSync(month, 'latin1').match(/\/Type \/Page\b/g) || []).length, 7)
+  await p.click('[data-act=area][data-v=Friseur]'); await p.click('[data-act=book-tab][data-v=Diario]'); eq.equal(await p.locator('.list button:has-text("Privatladen")').count(), 0); step('Privado aparte de los negocios y dentro del PDF del mes')
 
   await tab(p, 'Ajustes'); const copy = await save(p, () => p.click('text=Guardar copia')); eq.ok(!fs.readFileSync(copy, 'utf8').includes('Kunde Zwei'))
   const c2 = await phone(), w = await page(c2); await w.click('text=Ya tengo una copia'); await w.setInputFiles('[name=file]', copy); await w.fill('[name=pass]', 'mala-clave-xx'); await w.click('button:has-text("Abrir la copia")'); await text(w, 'no es correcta')
@@ -101,9 +117,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Ajustes'); await p.check('[data-form=live] input'); await p.click('button:has-text("Pasar a boletas definitivas")'); await text(p, 'número definitivo'); await issue(p, 'Echt'); await text(p, 'FR-' + new Date().getFullYear() + '-0166 guardada')
   await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await shot(p, '8-definitivo'); step('definitivas: empiezan en 0166 y no cuentan las pruebas')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.3.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.4.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.3.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'guardada'); await save(s, () => s.click('text=PDF de la boleta')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.4.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'guardada'); await save(s, () => s.click('text=PDF de la boleta')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

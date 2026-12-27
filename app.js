@@ -4,12 +4,21 @@ const { euro, de, total, paid, left } = Core
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-') }
 const uid = () => crypto.randomUUID()
-const fresh = () => ({ entries: [], events: [], settings: { live: false, start: {}, catalog: Core.CATALOG, products: '', target: Core.TARGET, sender: { Friseur: {}, DJ: {} }, cash: { Friseur: 0, DJ: 0 }, lastBackup: '' } })
+const fresh = () => ({ entries: [], drafts: [], events: [], settings: { live: false, start: {}, catalog: Core.CATALOG, products: '', target: Core.TARGET, sender: { Friseur: {}, DJ: {} }, cash: { Friseur: 0, DJ: 0 }, lastBackup: '' } })
 
 let data, area = 'Friseur', tab = 'home', month = today().slice(0, 7), readOnly = false, busy = false
 let sale = null, spend = null, supplier = null, book = 'Caja', move = 'Einlage', timer
 
+// DJ es la clave interna de la serie DAL; en pantalla se llama Eventos (incluye las clases de baile).
+const LABEL = { DJ: 'Eventos' }, label = a => LABEL[a] || a
 const isTest = () => !data.settings.live
+const drafts = () => (data.drafts || []).filter(x => !!x.test === isTest())
+// Señal de verdad: HEAD no pasa por la copia guardada de la app, así que responde el servidor o nadie.
+async function online() {
+  if (!navigator.onLine) return false
+  if (location.protocol === 'file:') return true
+  try { return (await fetch('manifest.webmanifest', { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(5000) })).ok } catch { return false }
+}
 const rows = () => Core.view(data, isTest())
 const find = id => data.entries.find(r => r.id === id)
 function toast(m) { $('toast').textContent = m; clearTimeout(timer); timer = setTimeout(() => $('toast').textContent = '', 6000) }
@@ -75,7 +84,7 @@ function render() {
   $('view').innerHTML = { home, sale: saleView, spend: spendView, books: booksView, settings: settingsView, suppliers: suppliersView }[tab]()
   if (tab === 'sale' && sale?.step === 'edit') totals()
 }
-const seg = (act, value, options) => `<div class="seg">${options.map(o => `<button type="button" data-act="${act}" data-v="${o}" aria-pressed="${o === value}">${o}</button>`).join('')}</div>`
+const seg = (act, value, options) => `<div class="seg">${options.map(o => `<button type="button" data-act="${act}" data-v="${o}" aria-pressed="${o === value}">${label(o)}</button>`).join('')}</div>`
 const monthInput = () => `<label>Mes<input type="month" data-change="month" value="${month}"></label>`
 
 function rowButton(r) {
@@ -91,11 +100,17 @@ function home() {
   const list = mine.filter(r => r.d.startsWith(month)).sort((x, y) => y.d.localeCompare(x.d) || (y.nr || '').localeCompare(x.nr || ''))
   return `${seg('area', area, ['Friseur', 'DJ', 'Privado'])}${monthInput()}
     ${data.entries.length && !readOnly && (days === null || days >= 7) ? `<div class="note row between"><span class="grow">${days === null ? 'Todavía no hiciste una copia de seguridad.' : `La última copia es de hace ${days} días.`}</span><button data-act="backup">Hacer copia</button></div>` : ''}
-    <div class="box nums"><div><small>Cobrado</small><b>${euro(income)}</b></div><div><small>Gastos</small><b>${euro(costs)}</b></div><div><small>Ganancia</small><b>${euro(income - costs)}</b></div>${area === 'Privado' ? '' : `<div><small>En caja</small><b>${euro(cash.end)}</b></div><div><small>Por cobrar</small><b>${euro(Core.sum(open.map(left)))}</b></div>`}<div><small>Por pagar</small><b>${euro(Core.sum(owed.map(left)))}</b></div></div>
-    <div class="box"><div class="row between"><small>Cobrado en ${year}, Friseur y DJ</small><small>objetivo ${euro(T)}</small></div><b>${euro(a)}</b><progress aria-label="Avance del objetivo anual" max="${T}" value="${Math.max(0, a)}"></progress>${level ? `<div class="note">${level} Hablalo con el Steuerberater.</div>` : ''}</div>
+    ${draftList()}
+    <div class="box nums">${area === 'Privado' ? '' : `<div><small>Cobrado</small><b>${euro(income)}</b></div>`}<div><small>Gastos</small><b>${euro(costs)}</b></div>${area === 'Privado' ? '' : `<div><small>Ganancia</small><b>${euro(income - costs)}</b></div><div><small>En caja</small><b>${euro(cash.end)}</b></div><div><small>Por cobrar</small><b>${euro(Core.sum(open.map(left)))}</b></div>`}<div><small>Por pagar</small><b>${euro(Core.sum(owed.map(left)))}</b></div></div>
+    ${area === 'Privado' ? '' : `<div class="box"><div class="row between"><small>Cobrado en ${year}, Friseur y Eventos</small><small>objetivo ${euro(T)}</small></div><b>${euro(a)}</b><progress aria-label="Avance del objetivo anual" max="${T}" value="${Math.max(0, a)}"></progress>${level ? `<div class="note">${level} Hablalo con el Steuerberater.</div>` : ''}</div>`}
     ${open.length ? `<h2>Falta cobrar</h2><div class="list">${open.map(rowButton).join('')}</div>` : ''}
     ${owed.length ? `<h2>Falta pagar</h2><div class="list">${owed.map(rowButton).join('')}</div>` : ''}
     <h2>Este mes</h2>${list.length ? `<div class="list">${list.map(rowButton).join('')}</div>` : '<p class="soft">No hay movimientos en este mes.</p>'}`
+}
+
+function draftList() {
+  const list = drafts()
+  return list.length ? `<h2>Borradores sin número</h2><p class="soft">Todavía no son boletas ni cuentan en la caja. Tocá uno para emitirlo con internet.</p><div class="list">${list.map(x => `<button data-act="draft-open" data-id="${x.id}"><span>${esc(x.name || 'Sin nombre')}<small>${label(x.a)} · ${de(x.d)}</small></span><b>${euro(formTotal(x))}</b></button>`).join('')}</div>` : ''
 }
 
 /* ---------- Boleta ---------- */
@@ -121,13 +136,21 @@ function saleView() {
     <button type="button" class="wide" data-act="blank">Agregar otro renglón</button>
     <div class="total"><span>Total</span><span id="sum" class="num"></span></div>
     ${seg('method', sale.method, ['Bar', 'Überweisung'])}
-    <button class="main wide">Revisar boleta</button></form>`
+    <button class="main wide">Revisar boleta</button></form><p></p>
+    ${readOnly ? '' : `<button class="wide" data-act="draft-save">Guardar como borrador</button>`}${drafts().some(x => x.id === sale.id) ? '<p></p><button class="danger wide" data-act="draft-drop">Borrar este borrador</button>' : ''}`
 }
 const itemRow = (i, n) => `<div class="item"><label class="desc">Descripción<input data-n="${n}" data-f="t" maxlength="60" value="${esc(i.t)}"></label><label>Cant.<input data-n="${n}" data-f="qt" inputmode="decimal" value="${esc(i.qt)}"></label><label>Precio €<input data-n="${n}" data-f="ut" inputmode="decimal" value="${esc(i.ut)}"></label><label class="check"><input type="checkbox" data-n="${n}" data-f="k"${i.k ? ' checked' : ''}> Producto</label><button type="button" data-act="remove" data-i="${n}" aria-label="Quitar ${esc(i.t || 'renglón')}">✕</button>${i.hint ? `<small>Precio: ${esc(i.hint)}</small>` : ''}${i.known ? '' : '<small class="bad">Código que no conozco. Sale tal como está escrito.</small>'}</div>`
-function totals() {
+function formTotal(form) {
   let c = 0
-  for (const i of sale.items) try { c += Core.lineTotal({ q: Core.quantity(i.qt), u: Core.money(i.ut) }) } catch {}
-  $('sum').textContent = euro(c)
+  for (const i of form.items) try { c += Core.lineTotal({ q: Core.quantity(i.qt), u: Core.money(i.ut) }) } catch {}
+  return c
+}
+const totals = () => { $('sum').textContent = euro(formTotal(sale)) }
+const started = () => sale && (sale.name.trim() || sale.codes.trim() || sale.items.length)
+async function keepDraft(message) {
+  const form = { ...sale, test: isTest() }
+  await commit(`Borrador ${form.name.trim() || 'sin nombre'}`, n => Core.saveDraft(n, form))
+  sale = null; go('home'); toast(message)
 }
 function draft() {
   const items = sale.items.filter(i => i.t.trim() || i.ut.trim()).map(i => {
@@ -150,8 +173,8 @@ function reviewView() {
   return `<h1>Revisar</h1>${paper(r)}
     ${dup.length ? `<div class="note">Ya hay una boleta igual (${esc(dup[0].nr)}): mismo cliente, fecha e importe.</div>` : ''}
     ${r.a === 'Friseur' && total(r) > 25000 && !r.addr ? '<div class="note">Pasa los 250 €. Normalmente hace falta la dirección del cliente.</div>' : ''}
-    <p class="soft">${r.method === 'Bar' ? `Queda cobrada en efectivo el ${de(r.d)}.` : 'Queda por cobrar hasta que entre la transferencia.'} Número: ${esc(Core.nextNumber(data, r.a, r.issued.slice(0, 4), r.test))}</p>
-    <button class="main wide" data-act="issue">Emitir boleta</button><p></p><button class="wide" data-act="edit">Corregir</button>`
+    <p class="soft">${!navigator.onLine ? 'Sin internet no se asigna número: queda como borrador y no cuenta como cobrada.' : `${r.method === 'Bar' ? `Queda cobrada en efectivo el ${de(r.d)}.` : 'Queda por cobrar hasta que entre la transferencia.'} Número: ${esc(Core.nextNumber(data, r.a, r.issued.slice(0, 4), r.test))}`}</p>
+    <button class="main wide" data-act="issue">${navigator.onLine ? 'Emitir boleta' : 'Guardar como borrador'}</button><p></p><button class="wide" data-act="edit">Corregir</button>`
 }
 
 // Lo que no es una boleta hecha acá se anula sin Stornorechnung.
@@ -191,16 +214,17 @@ function spendView() {
 function suppliersView() {
   const year = month.slice(0, 4), spent = n => Core.sum(rows().filter(r => r.kind === 'expense' && r.d.startsWith(year) && r.name.toLowerCase() === n.toLowerCase()).map(total))
   if (supplier) {
-    const x = supplier, f = (k, l, more = '') => `<label>${l}<input name="${k}" value="${esc(x[k])}" maxlength="80" ${more}></label>`, pick = (k, l, o) => `<label>${l}<select name="${k}">${o.map(v => `<option${v === x[k] ? ' selected' : ''}>${v}</option>`).join('')}</select></label>`
+    const x = supplier, f = (k, l, more = '') => `<label>${l}<input name="${k}" value="${esc(x[k])}" maxlength="80" ${more}></label>`, pick = (k, l, o) => `<label>${l}<select name="${k}">${o.map(v => `<option value="${v}"${v === x[k] ? ' selected' : ''}>${label(v)}</option>`).join('')}</select></label>`
     return `<h1>${x.id ? esc(x.name) : 'Nuevo proveedor'}</h1><form data-form="supplier" autocomplete="off">${f('name', 'Nombre', 'required')}${f('email', 'Mail desde el que manda las facturas', 'type="email" autocapitalize="off"')}${pick('a', 'Es para', ['Friseur', 'DJ', 'Privado'])}${pick('method', 'Se paga con', ['Überweisung', 'Bar'])}${f('text', 'Qué compro siempre (en alemán)')}${f('account', 'Gegenkonto')}<button class="main wide">Guardar proveedor</button></form><p></p>${x.id ? '<button class="danger wide" data-act="supplier-remove">Quitar de la lista</button><p></p>' : ''}<button class="wide" data-act="supplier-close">Volver</button>`
   }
-  return `<h1>Proveedores</h1>${readOnly ? '' : '<button class="main wide" data-act="supplier">Agregar proveedor</button><p></p>'}${suppliers().length ? `<div class="list">${suppliers().map(x => `<button data-act="supplier" data-id="${x.id}"><span>${esc(x.name)}<small>${x.a} · ${esc(x.email || 'sin mail')}</small></span><b>${euro(spent(x.name))}</b></button>`).join('')}</div><p class="soft">El importe es lo comprado en ${year}.</p>` : '<p class="soft">Agregá a quién le comprás. Al cargar un gasto, la app completa el resto.</p>'}`
+  return `<h1>Proveedores</h1>${readOnly ? '' : '<button class="main wide" data-act="supplier">Agregar proveedor</button><p></p>'}${suppliers().length ? `<div class="list">${suppliers().map(x => `<button data-act="supplier" data-id="${x.id}"><span>${esc(x.name)}<small>${label(x.a)} · ${esc(x.email || 'sin mail')}</small></span><b>${euro(spent(x.name))}</b></button>`).join('')}</div><p class="soft">El importe es lo comprado en ${year}.</p>` : '<p class="soft">Agregá a quién le comprás. Al cargar un gasto, la app completa el resto.</p>'}`
 }
 
 /* ---------- Libros ---------- */
 function booksView() {
-  const a = area === 'Privado' ? 'Friseur' : area, head = `<h1>Libros</h1>${seg('book-tab', book, ['Caja', 'Diario', 'Cierre'])}${seg('area', a, ['Friseur', 'DJ'])}${monthInput()}`
-  return head + { Caja: cashView, Diario: journalView, Cierre: closeView }[book](a)
+  // Lo privado no lleva caja: solo diario y cierre.
+  const own = area === 'Privado', b = own && book === 'Caja' ? 'Diario' : book
+  return `<h1>Libros</h1>${seg('area', area, ['Friseur', 'DJ', 'Privado'])}${seg('book-tab', b, own ? ['Diario', 'Cierre'] : ['Caja', 'Diario', 'Cierre'])}${monthInput()}` + { Caja: cashView, Diario: journalView, Cierre: closeView }[b](area)
 }
 const line = (f, n, small) => `<button data-act="detail" data-id="${f.r.id}"><span>${esc(f.r.name)}<small>${de(f.d)} · ${esc(f.r.nr || f.r.items[0].t)}${small}</small></span><b class="${n < 0 ? 'bad' : 'ok'}">${n < 0 ? '−' : '+'}${euro(Math.abs(n))}</b></button>`
 function cashView(a) {
@@ -216,16 +240,18 @@ function cashView(a) {
 }
 function journalView(a) {
   const j = Core.journal(rows(), a, month)
-  return `<div class="box nums"><div><small>Servicios</small><b>${euro(j.service)}</b></div><div><small>Productos</small><b>${euro(j.product)}</b></div><div><small>Gastos</small><b>${euro(j.out)}</b></div></div>
-    <div class="total"><span>Ganancia</span><span class="num">${euro(j.profit)}</span></div><p class="soft">Cuenta el dinero que ya entró o salió. No descuenta impuestos.</p>
+  return `${a === 'Privado' ? `<div class="total"><span>Gastos privados</span><span class="num">${euro(j.out)}</span></div><p class="soft">Van aparte de los dos negocios.</p>` : `<div class="box nums"><div><small>Servicios</small><b>${euro(j.service)}</b></div><div><small>Productos</small><b>${euro(j.product)}</b></div><div><small>Gastos</small><b>${euro(j.out)}</b></div></div>
+    <div class="total"><span>Ganancia</span><span class="num">${euro(j.profit)}</span></div><p class="soft">Cuenta el dinero que ya entró o salió. No descuenta impuestos.</p>`}
     ${j.list.length ? `<div class="list">${j.list.map(f => line(f, f.n, f.m === 'Bar' ? ' · Caja' : ' · Banco')).join('')}</div>` : '<p class="soft">No hay movimientos este mes.</p>'}
     <p></p><div class="row"><button class="grow" data-act="book" data-v="Journal">PDF</button><button class="grow" data-act="csv" data-v="Journal">CSV</button></div>`
 }
 function closeView(a) {
   const c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), toPrint = rows().filter(r => r.a === a && r.d.startsWith(month) && printable(r) && !r.printed), own = toPrint.filter(r => r.kind === 'sale')
   const book = (name, list, info) => `<div class="box"><h2>${name}</h2><p>${list.length ? `${list.length} ${list.length === 1 ? 'movimiento' : 'movimientos'}` : 'Keine Buchungen'}<br><small>${info}</small></p><div class="row"><button class="grow" data-act="book" data-v="${name}">PDF</button><button class="grow" data-act="csv" data-v="${name}">CSV</button></div></div>`
-  return `${c.negative ? '<div class="note">La caja queda en negativo. Falta un ingreso o el saldo inicial en Ajustes.</div>' : ''}
-    ${book('Kasse', c.kasse, `Empieza con ${euro(c.opening)} y termina con ${euro(c.end)}`)}${book('Bank', c.bank, 'Ordenado por fecha de pago. Todavía no se compara con el extracto.')}
+  const diary = Core.journal(rows(), a, month)
+  return `<div class="box"><h2>Todo junto para el Steuerberater</h2><p><small>Un PDF del mes con Friseur, Eventos y Privado. Las boletas y los comprobantes van aparte.</small></p><button class="main wide" data-act="package">PDF del mes</button></div>
+    ${a === 'Privado' ? book('Journal', diary.list, `Gastos privados: ${euro(diary.out)}`) : `${c.negative ? '<div class="note">La caja queda en negativo. Falta un ingreso o el saldo inicial en Ajustes.</div>' : ''}
+    ${book('Kasse', c.kasse, `Empieza con ${euro(c.opening)} y termina con ${euro(c.end)}`)}${book('Bank', c.bank, `${data.settings.sender[a]?.bank ? esc(data.settings.sender[a].bank) + '. ' : ''}Ordenado por fecha de pago. Todavía no se compara con el extracto.`)}`}
     ${toPrint.length ? `<h2>Para imprimir</h2>${own.length ? `<button class="main wide" data-act="print-all">Boletas en hoja doble (${own.length})</button><p></p>` : ''}<div class="list">${toPrint.map(rowButton).join('')}</div>` : ''}
     ${c.owed.length ? `<h2>Falta pagar</h2><div class="list">${c.owed.map(rowButton).join('')}</div>` : ''}
     ${c.noReceipt.length ? `<h2>Gastos sin comprobante</h2><div class="list">${c.noReceipt.map(rowButton).join('')}</div>` : ''}
@@ -235,11 +261,12 @@ function closeView(a) {
 /* ---------- Ajustes ---------- */
 function settingsView() {
   const s = data.settings, y = today().slice(0, 4), S = k => s.sender[k]
-  const who = k => `<details><summary>Datos de ${k} para la boleta</summary><label>Nombre y dirección<textarea name="address-${k}" maxlength="240">${esc(S(k).address)}</textarea></label><label>Steuernummer<input name="tax-${k}" value="${esc(S(k).tax)}"></label><label>Banco<input name="bank-${k}" value="${esc(S(k).bank)}"></label><label>IBAN<input name="iban-${k}" value="${esc(S(k).iban)}"></label>
+  const who = k => `<details><summary>Datos de ${label(k)} para la boleta</summary><label>Nombre y dirección<textarea name="address-${k}" maxlength="240">${esc(S(k).address)}</textarea></label><label>Steuernummer<input name="tax-${k}" value="${esc(S(k).tax)}"></label><label>Banco<input name="bank-${k}" value="${esc(S(k).bank)}"></label><label>IBAN<input name="iban-${k}" value="${esc(S(k).iban)}"></label>
     <label>Primer número de ${y} en esta app<input name="start-${k}" inputmode="numeric" pattern="[0-9]{1,4}" value="${esc(s.start[`${Core.AREAS[k]}-${y}`] || 1)}"></label><label>Efectivo en caja al empezar €<input name="cash-${k}" inputmode="decimal" value="${Core.plain(s.cash[k] || 0)}"></label></details>`
   return `<h1>Ajustes</h1>
     <div class="box"><h2>Copia de seguridad</h2><p class="soft">${s.lastBackup ? 'Última: ' + new Date(s.lastBackup).toLocaleString('es') : 'Todavía no hiciste ninguna.'} Va cifrada con tu clave e incluye los comprobantes.</p><button class="main wide" data-act="backup">Guardar copia</button><p></p><button class="wide" data-act="restore-screen">Abrir una copia</button></div>
     ${readOnly ? '' : `<form data-form="settings">${who('Friseur')}${who('DJ')}
+    <details><summary>Datos de Privado</summary><label>Banco<input name="bank-Privado" value="${esc(s.sender.Privado?.bank)}"></label></details>
     <details><summary>Servicios y precios</summary><p class="soft">Un servicio por línea: código ; nombre ; precio ; ayuda. Sin precio, la app lo pregunta.</p><textarea name="catalog" rows="15" spellcheck="false">${esc(s.catalog)}</textarea></details>
     <details><summary>Productos</summary><p class="soft">Un producto por línea: código ; nombre ; precio.</p><textarea name="products" rows="8" spellcheck="false">${esc(s.products)}</textarea></details>
     <label>Objetivo anual €<input name="target" inputmode="decimal" value="${Core.plain(s.target)}"></label><button class="main wide">Guardar ajustes</button></form>
@@ -247,7 +274,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     <div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.3</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.4</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -265,8 +292,30 @@ const acts = {
   edit: () => { sale.step = 'edit'; render() },
   issue: async () => {
     const d = draft()
+    if (!await online()) return keepDraft('Sin internet: quedó como borrador, sin número. Emitila cuando vuelva la señal.')
     const r = await commit(x => `Boleta ${x.nr} · ${euro(total(x))}`, n => Core.issue(n, d))
     sale = null; area = r.a; month = r.d.slice(0, 7); tab = 'home'; render(); detail(r.id); toast(`Boleta ${r.nr} guardada.`)
+  },
+  'draft-save': () => keepDraft('Borrador guardado.'),
+  'draft-open': b => {
+    const x = drafts().find(d => d.id === b.dataset.id)
+    if (started() && sale.id !== x.id && !confirm('Hay otra boleta a medio escribir. ¿Descartarla y abrir este borrador?')) return
+    if (sale?.id !== x.id) sale = structuredClone(x)
+    sale.step = 'edit'; go('sale')
+  },
+  'draft-drop': async () => {
+    if (!confirm('¿Borrar este borrador? No tiene número, así que no queda hueco.')) return
+    const { id, name } = sale
+    await commit(`Borrador borrado: ${name.trim() || 'sin nombre'}`, n => Core.dropDraft(n, id)); sale = null; go('home'); toast('Borrador borrado.')
+  },
+  package: () => {
+    const [y, m] = month.split('-'), sub = isTest() ? 'TEST – Entwurf' : 'Alle Beträge in EUR', all = rows()
+    const list = ['Friseur', 'DJ'].flatMap(a => {
+      const c = Core.closing(all, a, month, data.settings.cash[a] || 0)
+      return ['Kasse', 'Bank'].map(k => ({ title: bookTitle(k, a), sub, rows: Core.closingRows(c, k) })).concat({ title: bookTitle('Journal', a), sub, rows: Core.journalRows(Core.journal(all, a, month)) })
+    })
+    list.push({ title: bookTitle('Journal', 'Privado'), sub, rows: Core.journalRows(Core.journal(all, 'Privado', month)) })
+    return deliver(Pdf.books(list), `${isTest() ? 'TEST-' : ''}Steuerberater-${y}-${m}.pdf`)
   },
   pdf: b => { const r = find(b.dataset.id); return deliver(Pdf.single(r), r.nr + '.pdf') },
   sheet: b => { const p = [find(b.dataset.id), find($('pair').value)].sort((x, y) => x.nr.localeCompare(y.nr)); return deliver(Pdf.sheet(p), p.map(x => x.nr).join('_') + '.pdf') },
@@ -277,7 +326,7 @@ const acts = {
   'supplier-remove': async () => { const { id, name } = supplier; if (!confirm(`¿Quitar a ${name} de la lista? Sus gastos quedan.`)) return; await commit(`Proveedor quitado: ${name}`, n => { n.settings.suppliers = n.settings.suppliers.filter(x => x.id !== id) }); supplier = null; render() },
   printed: async b => { const { id } = b.dataset; await commit(r => `${r.nr || r.name}: ${r.printed ? 'impreso' : 'para imprimir'}`, n => { const r = n.entries.find(x => x.id === id); r.printed = r.printed ? '' : today(); return r }); detail(id) },
   'print-all': async () => {
-    const a = area === 'Privado' ? 'Friseur' : area, list = rows().filter(r => r.kind === 'sale' && r.a === a && r.d.startsWith(month) && printable(r) && !r.printed).sort((x, y) => x.nr.localeCompare(y.nr))
+    const a = area, list = rows().filter(r => r.kind === 'sale' && r.a === a && r.d.startsWith(month) && printable(r) && !r.printed).sort((x, y) => x.nr.localeCompare(y.nr))
     if (!await deliver(Pdf.sheet(list), `${isTest() ? 'TEST-' : ''}${a}-${month}-Rechnungen.pdf`) || readOnly) return
     if (!confirm('¿Marcar estas boletas como impresas?')) return
     const ids = new Set(list.map(r => r.id)); await commit(`${list.length} boletas impresas`, n => n.entries.forEach(r => { if (ids.has(r.id)) r.printed = today() })); render()
@@ -296,10 +345,11 @@ const acts = {
     await Store.setRole(readOnly ? 'emite' : 'consulta'); readOnly = !readOnly; render()
   }
 }
+const bookTitle = (name, a) => `${name} ${{ DJ: 'DJ/Events', Privado: 'Privat' }[a] || a} ${month.slice(5)}/${month.slice(0, 4)}`
 function exportBook(name, type) {
-  const a = area === 'Privado' ? 'Friseur' : area, c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), diary = name === 'Journal', list = diary ? Core.journalRows(Core.journal(rows(), a, month)) : Core.closingRows(c, name)
-  const file = `${isTest() ? 'TEST-' : ''}${a}-${month}-${name}`, [y, m] = month.split('-')
-  return deliver(type === 'csv' ? new Blob([Core.csv(list, diary ? [4, 5, 6, 7] : undefined)], { type: 'text/csv' }) : Pdf.book(`${name} ${a} ${m}/${y}`, isTest() ? 'TEST – Entwurf' : 'Alle Beträge in EUR', list), `${file}.${type}`)
+  const a = area, c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), diary = name === 'Journal', list = diary ? Core.journalRows(Core.journal(rows(), a, month)) : Core.closingRows(c, name)
+  const file = `${isTest() ? 'TEST-' : ''}${a}-${month}-${name}`
+  return deliver(type === 'csv' ? new Blob([Core.csv(list, diary ? [4, 5, 6, 7] : undefined)], { type: 'text/csv' }) : Pdf.book(bookTitle(name, a), isTest() ? 'TEST – Entwurf' : 'Alle Beträge in EUR', list), `${file}.${type}`)
 }
 const forms = {
   create: async (f, v) => {
@@ -321,6 +371,7 @@ const forms = {
     const { id } = f.dataset, reason = v.reason.trim()
     if (!reason) throw Error('Escribí el motivo.')
     if (plainVoid(find(id))) { await commit(`Anulado: ${find(id).nr || find(id).name} · ${reason}`, n => { n.entries.find(r => r.id === id).voided = reason }); return go(tab) }
+    if (!await online()) throw Error('Para anular hace falta internet, porque la Stornorechnung lleva número propio.')
     const s = await commit(r => `Storno ${r.nr} de ${r.stornoOf} · ${reason}`, n => Core.storno(n, id, f.dataset.new, today(), reason)); detail(s.id); toast('Boleta anulada.')
   },
   spend: async () => {
@@ -366,12 +417,13 @@ const forms = {
         s.sender[k] = { address: v['address-' + k].trim(), tax: v['tax-' + k].trim(), bank: v['bank-' + k].trim(), iban: v['iban-' + k].trim() }
         s.start[`${Core.AREAS[k]}-${y}`] = Math.max(1, Number(v['start-' + k])); s.cash[k] = money['cash-' + k]
       }
+      s.sender.Privado = { bank: v['bank-Privado'].trim() }
     })
     render(); toast('Ajustes guardados.')
   },
   live: async () => {
     const miss = ['Friseur', 'DJ'].filter(k => !data.settings.sender[k].address || !data.settings.sender[k].tax)
-    if (miss.length) throw Error(`Primero completá nombre, dirección y Steuernummer de ${miss.join(' y ')}.`)
+    if (miss.length) throw Error(`Primero completá nombre, dirección y Steuernummer de ${miss.map(label).join(' y ')}.`)
     if (!confirm('Desde ahora cada boleta es definitiva y no se puede borrar. ¿Seguir?')) return
     await commit('Paso a boletas definitivas', n => { n.settings.live = true }); sale = null; render()
   }
@@ -417,5 +469,10 @@ document.addEventListener('input', e => {
 })
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.s === 'codes') { e.preventDefault(); once(async () => acts.codes()) } })
 
+for (const e of ['online', 'offline']) addEventListener(e, () => {
+  if (!data || busy) return
+  if (tab === 'sale' && sale?.step === 'review') render()
+  if (e === 'online' && drafts().length) toast('Volvió internet. Hay borradores para emitir en Inicio.')
+})
 Store.open().then(x => lockScreen(x)).catch(() => { $('lock').innerHTML = '<h1>Buchhaltung</h1><p>No se puede guardar en este navegador. Abrila en una ventana normal, no privada.</p>' })
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js')

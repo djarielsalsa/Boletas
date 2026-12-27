@@ -113,3 +113,11 @@ test('planilla: importes, repetidas, errores y números reservados vacíos', () 
   eq.equal(C.nextNumber(d, 'Friseur', '2026', false), 'FR-2026-0001')
   C.importSheet(d, text, cat, false, () => 'r' + ++k); eq.equal(C.nextNumber(d, 'Friseur', '2026', false), 'FR-2026-0002')
 })
+test('borrador: sin número, no cuenta, se reemplaza y desaparece al emitir', () => {
+  const d = empty(), form = { id: 'b1', name: 'Kunde', codes: '', items: [] }
+  C.saveDraft(d, form); C.saveDraft(d, { ...form, name: 'Kunde 2' })
+  eq.equal(d.drafts.length, 1); eq.equal(d.drafts[0].name, 'Kunde 2'); eq.equal(d.drafts[0].nr, undefined); eq.equal(d.entries.length, 0)
+  eq.throws(() => C.saveDraft(d, { id: 'b2', name: ' ', codes: '', items: [] }), /vacío/)
+  const r = C.issue(d, sale({ id: 'b1' })); eq.equal(d.drafts.length, 0); eq.equal(C.issue(d, sale({ id: 'b1' })), r); eq.equal(d.entries.length, 1)
+  eq.throws(() => C.saveDraft(d, form), /ya está emitida/)
+})
