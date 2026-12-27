@@ -29,7 +29,7 @@ const step = m => console.log('ok  ' + m)
     await p.click(`text=Datos de ${k === 'DJ' ? 'Eventos' : k} para la boleta`)
     await p.fill(`[name=address-${k}]`, `${k}\nMax Mustermann\nMusterstraße 1\n12345 Musterstadt`); await p.fill(`[name=tax-${k}]`, '00/000/00000'); await p.fill(`[name=bank-${k}]`, 'Musterbank'); await p.fill(`[name=iban-${k}]`, 'DE00 0000 0000 0000 0000 00')
   }
-  await p.setInputFiles('[name=logo-DJ]', { name: 'logo.png', mimeType: 'image/png', buffer: await p.screenshot({ clip: { x: 0, y: 0, width: 300, height: 300 } }) }); await p.fill('[name=start-Friseur]', '166')
+  for (const k of ['Friseur', 'DJ']) await p.setInputFiles(`[name=logo-${k}]`, { name: 'logo.png', mimeType: 'image/png', buffer: await p.screenshot({ clip: { x: 0, y: 0, width: 300, height: 300 } }) }); await p.fill('[name=start-Friseur]', '166')
   await p.click('summary:has-text("Productos")'); await p.fill('[name=products]', 'TP ; Testprodukt 200ML ; 10,00\nHX ; Haarspray extra ; 12,50\nSA ; Argan Shampoo ; 14')
   await p.click('text=Guardar ajustes'); await text(p, 'Ajustes guardados')
   step('ajustes')
@@ -145,9 +145,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Ajustes'); await p.check('[data-form=live] input'); await p.click('button:has-text("Pasar a boletas definitivas")'); await text(p, 'número definitivo'); await issue(p, 'Echt'); await text(p, 'FR-' + new Date().getFullYear() + '-0166 anotada')
   await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await shot(p, '8-definitivo'); step('definitivas: empiezan en 0166 y no cuentan las pruebas')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.11.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.12.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.11.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.12.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

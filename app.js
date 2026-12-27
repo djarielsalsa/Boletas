@@ -340,7 +340,7 @@ function closeView(a) {
 /* ---------- Ajustes ---------- */
 function settingsView() {
   const s = data.settings, y = today().slice(0, 4), S = k => s.sender[k]
-  const who = k => `<details><summary>Datos de ${label(k)} para la boleta</summary><label>Nombre y dirección<textarea name="address-${k}" maxlength="240">${esc(S(k).address)}</textarea></label><label>Steuernummer<input name="tax-${k}" value="${esc(S(k).tax)}"></label><label>Banco<input name="bank-${k}" value="${esc(S(k).bank)}"></label><label>IBAN<input name="iban-${k}" value="${esc(S(k).iban)}"></label>${k === 'DJ' ? `<label>Logo${S(k).logo ? ' (ya hay uno; elegí otro para cambiarlo)' : ''}<input type="file" name="logo-${k}" accept="image/*"></label>` : ''}
+  const who = k => `<details><summary>Datos de ${label(k)} para la boleta</summary><label>Nombre y dirección<textarea name="address-${k}" maxlength="240">${esc(S(k).address)}</textarea></label><label>Steuernummer<input name="tax-${k}" value="${esc(S(k).tax)}"></label><label>Banco<input name="bank-${k}" value="${esc(S(k).bank)}"></label><label>IBAN<input name="iban-${k}" value="${esc(S(k).iban)}"></label><label>Logo${S(k).logo ? ' (ya hay uno; elegí otro para cambiarlo)' : ''}<input type="file" name="logo-${k}" accept="image/*"></label>
     <label>Primer número de ${y} en esta app<input name="start-${k}" inputmode="numeric" pattern="[0-9]{1,4}" value="${esc(s.start[`${Core.AREAS[k]}-${y}`] || 1)}"></label><label>Efectivo en caja al empezar €<input name="cash-${k}" inputmode="decimal" value="${Core.plain(s.cash[k] || 0)}"></label></details>`
   return `<h1>Ajustes</h1>
     <div class="box"><h2>Copia de seguridad</h2><p class="soft">${s.lastBackup ? 'Última: ' + new Date(s.lastBackup).toLocaleString('es') : 'Todavía no hiciste ninguna.'} Va cifrada con tu clave e incluye los comprobantes.</p><button class="main wide" data-act="backup">Guardar copia</button><p></p><button class="wide" data-act="restore-screen">Abrir una copia</button></div>
@@ -353,7 +353,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     <div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.11</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.12</p>`
 }
 
 /* ---------- Acciones ---------- */
