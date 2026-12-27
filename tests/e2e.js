@@ -198,9 +198,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await now(p); eq.equal(fr().length, a1.length + 1); eq.ok(fr().includes(`FR-${year}-0170.pdf`))
   await m.reload(); await m.fill('[name=pass]', PASS); await m.click('text=Entrar'); await cloud(m); await tab(m, 'Libros'); await m.click('[data-act=book-tab][data-v=Libro]'); await save(m, () => m.click('[data-act=month-bills]')); await now(m); eq.equal(fr().length, a1.length + 1); step('cada boleta llega al Drive una sola vez, la haga quien la haga')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.17.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.18.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.17.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.18.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

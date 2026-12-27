@@ -34,3 +34,14 @@ test('Kur dicha de cualquier manera, y un número perdido no cambia otro precio'
   for (const w of ['kur', 'cuba', 'pacum', 'pakung', 'packung', 'máscara', 'mascarilla']) { const x = go(w + ' 15'); eq.equal(x.items[0]?.t, 'Haarkur (Packung)', w); eq.equal(x.items[0].u, 1500) }
   const y = go('combo 1 mujer, blabla 15'); eq.equal(y.items[0].u, 4000); eq.deepEqual(y.unknown, ['blabla 15']); eq.equal(go('combo 1 mujer, blabla 15 euros').items[0].u, 4000)
 })
+test('productos dichos como shampoo, conditioner o máscara', () => {
+  const P = C.parseList('BAW ; BLONDE.ANGEL.WASH 200ML ; 32\nAW ; ANGEL WASH ; 32\nAR ; ANGEL RINSE ; 32\nAM ; ANGEL.MASQUE ; 45\nRMW ; REPAIR-ME.WASH ; 39\nRMR ; REPAIR-ME.RINSE ; 39\nECW ; EVERL.COLOUR WASH ; 39')
+  const go = t => V.parse(t, C.parseList(C.CATALOG), P).items.map(i => (i.q > 100 ? i.q / 100 + ' ' : '') + i.t), K = 'Haarkur (Packung)'
+  for (const [t, ...want] of [
+    ['shampoo repair me', 'REPAIR-ME.WASH'], ['producto, Repair me champú', 'REPAIR-ME.WASH'], ['conditioner de repair me', 'REPAIR-ME.RINSE'], ['máscara repair me', 'REPAIR-ME.RINSE'], ['máscara angel', 'ANGEL.MASQUE'], ['paco angel', 'ANGEL.MASQUE'],
+    ['shampoo y conditioner repair me', 'REPAIR-ME.WASH', 'REPAIR-ME.RINSE'], ['repair me shampoo y máscara', 'REPAIR-ME.WASH', 'REPAIR-ME.RINSE'], ['dos shampoo angel', '2 ANGEL WASH'], ['blonde angel shampoo', 'BLONDE.ANGEL.WASH 200ML'], ['shampoo repeir me', 'REPAIR-ME.WASH'], ['everlasting colour shampoo', 'EVERL.COLOUR WASH'],
+    ['kua', K], ['máscara 15', K], ['máscara y shampoo repair me', K, 'REPAIR-ME.WASH'], ['kua y shampoo repair me', K, 'REPAIR-ME.WASH'], ['kur, producto, repair me wash y repair me rinse', K, 'REPAIR-ME.WASH', 'REPAIR-ME.RINSE']
+  ]) eq.deepEqual(go(t), want, t)
+  const r = V.parse('cliente Ana Muster, combo 2, kua 10, shampoo repair me, efectivo', C.parseList(C.CATALOG), P); eq.equal(r.name, 'Ana Muster'); eq.deepEqual(r.items.map(i => i.u), [4500, 1000, 3900]); eq.deepEqual(r.unknown, [])
+  eq.equal(C.search(P, 'shampoo repair')[0].name, 'REPAIR-ME.WASH'); eq.equal(C.search(P, 'conditioner angel')[0].name, 'ANGEL RINSE')
+})
