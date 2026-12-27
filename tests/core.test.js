@@ -86,3 +86,30 @@ test('gastos duplicados por archivo o por datos', () => {
 })
 test('CSV neutraliza fórmulas', () => eq.match(C.csv([['', '', '=HYPERLINK("x")', '', '', '', '']]), /"'=HYPERLINK\(""x""\)"/))
 test('dirección de más de 4 líneas se rechaza en vez de cortarse', () => eq.throws(() => C.issue(empty(), sale({ addr: '1\n2\n3\n4\n5' })), /4 líneas/))
+test('movimientos de caja no cambian la ganancia', () => {
+  const d = empty(), mv = (id, type, c) => C.addMove(d, { id, a: 'Friseur', type, c, d: '2026-12-10', issued: '2026-12-10', test: false })
+  C.issue(d, sale({ items: [{ q: 100, t: 'a', u: 2700 }, { q: 100, t: 'b', u: 1000, k: 'p' }] }))
+  mv('m1', 'Zur Bank', 2000); mv('m1', 'Zur Bank', 2000); mv('m2', 'Einlage', 500); mv('m3', 'Entnahme', 100); mv('m4', 'Von der Bank', 300)
+  const c = C.closing(d.entries, 'Friseur', '2026-12', 0), j = C.journal(d.entries, 'Friseur', '2026-12')
+  eq.equal(c.end, 2400); eq.equal(C.sum(c.bank.map(f => f.n)), 1700); eq.equal(j.service, 2700); eq.equal(j.product, 1000); eq.equal(j.profit, 3700); eq.equal(C.annual(d.entries, '2026'), 3700)
+  eq.throws(() => mv('m5', 'Otro', 1)); eq.equal(C.csv(C.journalRows(j), [4, 5, 6, 7]).includes("'-"), false)
+})
+test('gasto sin pagar: queda pendiente y no resta hasta pagarlo', () => {
+  const d = empty(), r = C.addExpense(d, { id: 'u', a: 'Friseur', name: 'P', c: 5000, d: '2026-12-01', issued: '2026-12-10', method: 'Überweisung', test: false, unpaid: true })
+  eq.equal(C.left(r), 5000); eq.equal(C.journal(d.entries, 'Friseur', '2026-12').out, 0)
+  C.collect(d, 'u', 'p', '2026-12-05', 5000, '2026-12-10'); eq.equal(C.left(r), 0); eq.equal(C.journal(d.entries, 'Friseur', '2026-12').out, 5000)
+})
+test('planilla: importes, repetidas, errores y números reservados vacíos', () => {
+  eq.deepEqual(['36.00 €', '1,369.00€', '1.022,50 €', '1.022', '90', ''].map(C.sheetMoney), [3600, 136900, 102250, 102200, 9000, 0])
+  const d = empty(), row = (...x) => x.join('\t')
+  const text = [row('FR-2026-0001', 'A', 'fb+kur', '60.00 €', 'Shampoo', '30.00 €', '90.00 €', '05.12.2026', '06.12.2026', '', '', 'TRUE', 'FALSE'),
+    row('FR-2026-0002', 'B', 'hs', '20.00 €', '', '', '25.00 €', '05.12.2026', '', '', '', 'FALSE', 'TRUE'), row('FR-2026-0003', '', '', '', '', '', '', ''),
+    row('DAL-2026-0001', 'Club', 'Latino dj', '300.00', '07.12.2026', '', '', 'FALSE', 'TRUE'), 'Gesamt\t1'].join('\n')
+  let k = 0
+  const go = () => C.importSheet(d, text, cat, true, () => 'i' + ++k), r = go()
+  eq.equal(r.added, 2); eq.equal(r.bad.length, 1); eq.equal(go().repeated, 2); eq.equal(d.entries.length, 2)
+  eq.equal(C.left(d.entries[1]), 30000); eq.equal(C.journal(d.entries, 'Friseur', '2026-12').product, 3000)
+  eq.equal(C.nextNumber(d, 'Friseur', '2026', true), 'TEST-FR-2026-0001')
+  eq.equal(C.nextNumber(d, 'Friseur', '2026', false), 'FR-2026-0001')
+  C.importSheet(d, text, cat, false, () => 'r' + ++k); eq.equal(C.nextNumber(d, 'Friseur', '2026', false), 'FR-2026-0002')
+})

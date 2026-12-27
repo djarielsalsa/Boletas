@@ -1,6 +1,6 @@
 # Buchhaltung: plan y estado
 
-Versión 0.2. Parte del diseño de la mesa de trabajo y de la 0.1.
+Versión 0.3. Suma caja, proveedores y libro diario a la 0.2. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
 
 ## Cómo funciona
 
@@ -8,6 +8,7 @@ Versión 0.2. Parte del diseño de la mesa de trabajo y de la 0.1.
 - Friseur y DJ van separados: series `FR-AAAA-NNNN` y `DAL-AAAA-NNNN`, caja y banco propios.
 - Empieza en modo prueba: boletas `TEST-` con la marca ENTWURF, que después no cuentan.
 - Una boleta emitida no se borra. Se anula con una Stornorechnung.
+- La ganancia es dinero cobrado menos dinero pagado. Mover dinero entre caja, banco y bolsillo no la cambia.
 
 ## Etapas
 
@@ -15,10 +16,11 @@ Versión 0.2. Parte del diseño de la mesa de trabajo y de la 0.1.
 |---|---|---|
 | 1. Boletas | Códigos (`fb+kur+fön`), productos, Bar y Überweisung, PDF, hoja doble, cobros parciales, Storno | Programado y probado en navegador |
 | 2. Gastos y cierre | Foto o PDF, duplicados, Kasse y Bank en PDF y CSV, objetivo anual | Programado y probado en navegador |
-| 3. Teléfono | Publicar, instalar en el iPhone, probar cámara, compartir e imprimir | Falta |
-| 4. Planilla y Drive | Pasar boletas a la planilla y guardar los PDF en Drive | Falta |
-| 5. Banco | Leer extractos de N26 y DKB y proponer coincidencias | Falta |
-| 6. Correos y calendario | Facturas que llegan por mail, citas de solo lectura | Falta |
+| 3. Libros | Caja con Einlage, Entnahme y pasos al banco, conteo de caja, proveedores, libro diario con ganancia, gastos sin pagar, lista para imprimir, traer boletas de la planilla | Programado y probado en navegador |
+| 4. Teléfono | Publicar, instalar en el iPhone, probar cámara, compartir e imprimir | Falta |
+| 5. Drive | Guardar los PDF en las carpetas de Drive | Falta |
+| 6. Banco | Leer extractos de N26 y DKB y proponer coincidencias | Falta |
+| 7. Correos y calendario | Traer las facturas de los proveedores cargados, citas de solo lectura | Falta |
 
 ## Para confirmar con el Steuerberater
 
@@ -28,7 +30,7 @@ Versión 0.2. Parte del diseño de la mesa de trabajo y de la 0.1.
 - Formato de Kasse y Bank, y lista de Gegenkonto.
 - Cómo conservar los originales (GoBD) y las E-Rechnungen recibidas.
 
-## Límites de la 0.2
+## Límites de la 0.3
 
 - No hay sincronización: hay que guardar una copia cifrada. La app avisa si pasan 7 días.
 - Una boleta a medio escribir se pierde si se cierra la app.

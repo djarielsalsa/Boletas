@@ -20,12 +20,13 @@ button{cursor:pointer;font-weight:600}button:disabled{opacity:.5}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:4px 0 10px}.chips button{white-space:nowrap;min-height:44px;padding:6px 14px}
 .box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
 .nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.nums b{display:block;font-size:19px;font-variant-numeric:tabular-nums}
-.item{display:grid;grid-template-columns:72px 1fr 46px;gap:6px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
+.item{display:grid;grid-template-columns:64px 1fr auto 46px;gap:6px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
 .item label{margin:0;font-size:13px}.item input{padding:10px 8px}.item small{grid-column:1/-1}.item button{padding:0}.item .desc{grid-column:1/-1}
 .list{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
 .list>button{display:flex;width:100%;gap:10px;justify-content:space-between;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;font-weight:400}
 .list>button:last-child{border-bottom:0}.list>button:disabled{opacity:1;color:inherit;cursor:default}.list b,.num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .list span{min-width:0;overflow-wrap:anywhere}.list small{display:block}
+.check{display:flex;align-items:center;gap:8px;min-height:46px}.check input{width:22px;min-height:22px;height:22px;margin:0}
 .note{background:var(--note);color:var(--note-ink);border-radius:10px;padding:10px 12px;margin:10px 0}
 .bad{color:var(--bad)}.ok{color:var(--ok)}
 .total{font-size:22px;font-weight:700;display:flex;justify-content:space-between;margin:14px 0}

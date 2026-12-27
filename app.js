@@ -7,7 +7,7 @@ const uid = () => crypto.randomUUID()
 const fresh = () => ({ entries: [], events: [], settings: { live: false, start: {}, catalog: Core.CATALOG, products: '', target: Core.TARGET, sender: { Friseur: {}, DJ: {} }, cash: { Friseur: 0, DJ: 0 }, lastBackup: '' } })
 
 let data, area = 'Friseur', tab = 'home', month = today().slice(0, 7), readOnly = false, busy = false
-let sale = null, spend = null, timer
+let sale = null, spend = null, supplier = null, book = 'Caja', move = 'Einlage', timer
 
 const isTest = () => !data.settings.live
 const rows = () => Core.view(data, isTest())
@@ -28,6 +28,7 @@ async function commit(message, change, file) {
   data = next
   return result
 }
+const suppliers = () => data.settings.suppliers || []
 async function deliver(blob, name) {
   const file = new File([blob], name, { type: blob.type })
   if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [file] })) {
@@ -66,33 +67,34 @@ async function enter(d) {
 }
 
 /* ---------- Pantallas ---------- */
-const TABS = { home: 'Inicio', sale: 'Boleta', spend: 'Gasto', close: 'Cierre', settings: 'Ajustes' }
+const TABS = { home: 'Inicio', sale: 'Boleta', spend: 'Gasto', books: 'Libros', settings: 'Ajustes' }
 function go(t) { tab = t; render(); scrollTo(0, 0) }
 function render() {
   $('banner').textContent = readOnly ? 'Solo consulta · las boletas se hacen en el teléfono' : isTest() ? 'Modo prueba · las boletas salen como ENTWURF' : ''
-  $('tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}"${k === tab ? ' aria-current="page"' : ''}>${v}</button>`).join('')
-  $('view').innerHTML = { home, sale: saleView, spend: spendView, close: closeView, settings: settingsView }[tab]()
+  $('tabs').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}"${k === tab || (k === 'spend' && tab === 'suppliers') ? ' aria-current="page"' : ''}>${v}</button>`).join('')
+  $('view').innerHTML = { home, sale: saleView, spend: spendView, books: booksView, settings: settingsView, suppliers: suppliersView }[tab]()
   if (tab === 'sale' && sale?.step === 'edit') totals()
 }
 const seg = (act, value, options) => `<div class="seg">${options.map(o => `<button type="button" data-act="${act}" data-v="${o}" aria-pressed="${o === value}">${o}</button>`).join('')}</div>`
 const monthInput = () => `<label>Mes<input type="month" data-change="month" value="${month}"></label>`
 
 function rowButton(r) {
-  const open = left(r), out = r.kind === 'expense'
-  return `<button data-act="detail" data-id="${r.id}"><span>${esc(r.name)}<small>${esc(r.nr || 'Gasto')} · ${de(r.d)}${r.canceledBy ? ' · anulada' : open ? ' · falta cobrar' : ''}</small></span><b>${out ? '−' : ''}${euro(total(r))}</b></button>`
+  const open = left(r), out = r.kind === 'expense', what = r.nr || (out ? 'Gasto' : Core.MOVES[r.name])
+  return `<button data-act="detail" data-id="${r.id}"><span>${esc(r.name)}<small>${esc(what)} · ${de(r.d)}${r.canceledBy ? ' · anulada' : open ? out ? ' · falta pagar' : ' · falta cobrar' : ''}</small></span><b>${out ? '−' : ''}${euro(total(r))}</b></button>`
 }
 function home() {
   const all = rows(), mine = all.filter(r => r.a === area), f = Core.flows(mine).filter(x => x.d.startsWith(month))
   const income = Core.sum(f.filter(x => x.r.kind === 'sale').map(x => x.n)), costs = -Core.sum(f.filter(x => x.r.kind === 'expense').map(x => x.n))
-  const open = mine.filter(r => r.kind === 'sale' && left(r) > 0), year = month.slice(0, 4), a = Core.annual(all, year), T = data.settings.target
+  const open = mine.filter(r => r.kind === 'sale' && left(r) > 0), owed = mine.filter(r => r.kind === 'expense' && left(r) > 0), cash = Core.closing(all, area, month, data.settings.cash[area] || 0), year = month.slice(0, 4), a = Core.annual(all, year), T = data.settings.target
   const level = a >= T ? 'Llegaste al objetivo.' : a >= T * .98 ? 'Estás muy cerca del objetivo.' : a >= T * .92 ? 'Te acercás al objetivo.' : a >= T * .8 ? 'Pasaste el 80 % del objetivo.' : ''
   const last = data.settings.lastBackup, days = last ? Math.floor((Date.now() - Date.parse(last)) / 864e5) : null
   const list = mine.filter(r => r.d.startsWith(month)).sort((x, y) => y.d.localeCompare(x.d) || (y.nr || '').localeCompare(x.nr || ''))
   return `${seg('area', area, ['Friseur', 'DJ', 'Privado'])}${monthInput()}
     ${data.entries.length && !readOnly && (days === null || days >= 7) ? `<div class="note row between"><span class="grow">${days === null ? 'Todavía no hiciste una copia de seguridad.' : `La última copia es de hace ${days} días.`}</span><button data-act="backup">Hacer copia</button></div>` : ''}
-    <div class="box nums"><div><small>Cobrado</small><b>${euro(income)}</b></div><div><small>Gastos</small><b>${euro(costs)}</b></div><div><small>Por cobrar</small><b>${euro(Core.sum(open.map(left)))}</b></div></div>
+    <div class="box nums"><div><small>Cobrado</small><b>${euro(income)}</b></div><div><small>Gastos</small><b>${euro(costs)}</b></div><div><small>Ganancia</small><b>${euro(income - costs)}</b></div>${area === 'Privado' ? '' : `<div><small>En caja</small><b>${euro(cash.end)}</b></div><div><small>Por cobrar</small><b>${euro(Core.sum(open.map(left)))}</b></div>`}<div><small>Por pagar</small><b>${euro(Core.sum(owed.map(left)))}</b></div></div>
     <div class="box"><div class="row between"><small>Cobrado en ${year}, Friseur y DJ</small><small>objetivo ${euro(T)}</small></div><b>${euro(a)}</b><progress aria-label="Avance del objetivo anual" max="${T}" value="${Math.max(0, a)}"></progress>${level ? `<div class="note">${level} Hablalo con el Steuerberater.</div>` : ''}</div>
     ${open.length ? `<h2>Falta cobrar</h2><div class="list">${open.map(rowButton).join('')}</div>` : ''}
+    ${owed.length ? `<h2>Falta pagar</h2><div class="list">${owed.map(rowButton).join('')}</div>` : ''}
     <h2>Este mes</h2>${list.length ? `<div class="list">${list.map(rowButton).join('')}</div>` : '<p class="soft">No hay movimientos en este mes.</p>'}`
 }
 
@@ -101,7 +103,7 @@ const newSale = () => ({ id: uid(), step: 'edit', a: area === 'DJ' ? 'DJ' : 'Fri
 const catalog = () => Core.parseList(data.settings.catalog)
 const products = () => Core.parseList(data.settings.products || '')
 const unit = u => u == null ? '' : Core.plain(u).replace(',00', '')
-const addItem = i => sale.items.push({ qt: Core.qtyText(i.q), t: i.t, ut: unit(i.u), hint: i.hint || '', known: i.known !== false })
+const addItem = i => sale.items.push({ qt: Core.qtyText(i.q), t: i.t, ut: unit(i.u), hint: i.hint || '', k: i.k || '', known: i.known !== false })
 
 function saleView() {
   if (!sale) sale = newSale()
@@ -121,7 +123,7 @@ function saleView() {
     ${seg('method', sale.method, ['Bar', 'Überweisung'])}
     <button class="main wide">Revisar boleta</button></form>`
 }
-const itemRow = (i, n) => `<div class="item"><label class="desc">Descripción<input data-n="${n}" data-f="t" maxlength="60" value="${esc(i.t)}"></label><label>Cant.<input data-n="${n}" data-f="qt" inputmode="decimal" value="${esc(i.qt)}"></label><label>Precio €<input data-n="${n}" data-f="ut" inputmode="decimal" value="${esc(i.ut)}"></label><button type="button" data-act="remove" data-i="${n}" aria-label="Quitar ${esc(i.t || 'renglón')}">✕</button>${i.hint ? `<small>Precio: ${esc(i.hint)}</small>` : ''}${i.known ? '' : '<small class="bad">Código que no conozco. Sale tal como está escrito.</small>'}</div>`
+const itemRow = (i, n) => `<div class="item"><label class="desc">Descripción<input data-n="${n}" data-f="t" maxlength="60" value="${esc(i.t)}"></label><label>Cant.<input data-n="${n}" data-f="qt" inputmode="decimal" value="${esc(i.qt)}"></label><label>Precio €<input data-n="${n}" data-f="ut" inputmode="decimal" value="${esc(i.ut)}"></label><label class="check"><input type="checkbox" data-n="${n}" data-f="k"${i.k ? ' checked' : ''}> Producto</label><button type="button" data-act="remove" data-i="${n}" aria-label="Quitar ${esc(i.t || 'renglón')}">✕</button>${i.hint ? `<small>Precio: ${esc(i.hint)}</small>` : ''}${i.known ? '' : '<small class="bad">Código que no conozco. Sale tal como está escrito.</small>'}</div>`
 function totals() {
   let c = 0
   for (const i of sale.items) try { c += Core.lineTotal({ q: Core.quantity(i.qt), u: Core.money(i.ut) }) } catch {}
@@ -130,7 +132,7 @@ function totals() {
 function draft() {
   const items = sale.items.filter(i => i.t.trim() || i.ut.trim()).map(i => {
     if (!i.ut.trim()) throw Error(`Falta el precio de "${i.t}".`)
-    return { q: Core.quantity(i.qt), t: i.t.trim(), u: Core.money(i.ut) }
+    return { q: Core.quantity(i.qt), t: i.t.trim(), u: Core.money(i.ut), ...(i.k && { k: 'p' }) }
   })
   const r = { id: sale.id, a: sale.a, name: sale.name.trim(), addr: sale.addr.trim(), d: sale.d, issued: today(), method: sale.method, items, test: isTest(), from: { ...data.settings.sender[sale.a] } }
   if (sale.codes.trim()) throw Error('Quedaron códigos sin agregar. Tocá "Agregar".')
@@ -152,40 +154,80 @@ function reviewView() {
     <button class="main wide" data-act="issue">Emitir boleta</button><p></p><button class="wide" data-act="edit">Corregir</button>`
 }
 
+// Lo que no es una boleta hecha acá se anula sin Stornorechnung.
+const plainVoid = r => r.kind !== 'sale' || r.imported
+// Se imprimen las boletas y los PDF recibidos. De una foto ya existe el papel.
+const printable = r => r.kind === 'sale' ? !r.imported : r.kind === 'expense' && r.fileType === 'application/pdf'
+
 /* ---------- Detalle ---------- */
 function detail(id) {
-  const r = find(id), out = r.kind === 'expense', sales = rows().filter(x => x.kind === 'sale' && x.id !== id).sort((a, b) => b.issued.localeCompare(a.issued) || b.nr.localeCompare(a.nr)).slice(0, 40)
-  $('view').innerHTML = `<button data-tab="${tab}">Volver</button><h1>${out ? 'Gasto' : r.stornoOf ? 'Anulación' : 'Boleta'}</h1>${paper(r)}
+  const r = find(id), out = r.kind === 'expense', isMove = r.kind === 'move', sales = rows().filter(x => x.kind === 'sale' && !x.imported && x.id !== id).sort((a, b) => b.issued.localeCompare(a.issued) || b.nr.localeCompare(a.nr)).slice(0, 40)
+  $('view').innerHTML = `<button data-tab="${tab}">Volver</button><h1>${isMove ? 'Movimiento' : out ? 'Gasto' : r.stornoOf ? 'Anulación' : 'Boleta'}</h1>${paper(r)}
     ${r.canceledBy ? `<div class="note">Anulada con ${esc(r.canceledBy)}.</div>` : ''}${r.stornoOf ? `<div class="note">Anula la boleta ${esc(r.stornoOf)}.</div>` : ''}
-    ${out ? '' : `<p>${r.pay.map(p => `${p.c < 0 ? 'Devuelto' : 'Cobrado'} el ${de(p.d)}: ${euro(Math.abs(p.c))}`).join('<br>') || (r.canceledBy || r.stornoOf ? 'Sin movimiento de dinero.' : 'Sin cobros.')}</p>
-      <button class="main wide" data-act="pdf" data-id="${id}">PDF de la boleta</button>
-      ${left(r) > 0 && !readOnly ? `<h2>Cobro</h2><form data-form="collect" data-id="${id}" data-pay="${uid()}"><div class="row"><label class="grow">Entró el<input type="date" name="d" required min="${r.d}" max="${today()}" value="${today()}"></label><label class="grow">Importe €<input name="c" inputmode="decimal" required value="${Core.plain(left(r))}"></label></div><button class="wide">Marcar como cobrada</button></form>` : ''}
-      ${sales.length ? `<h2>Imprimir dos en una hoja</h2><div class="row"><select class="grow" id="pair" aria-label="Segunda boleta">${sales.map(s => `<option value="${s.id}">${esc(s.nr)} · ${esc(s.name)}</option>`).join('')}</select><button data-act="sheet" data-id="${id}">Hoja doble</button></div>` : ''}`}
+    ${isMove ? '' : `<p>${r.pay.map(p => `${out ? 'Pagado' : p.c < 0 ? 'Devuelto' : 'Cobrado'} el ${de(p.d)}: ${euro(Math.abs(p.c))}`).join('<br>') || (r.canceledBy || r.stornoOf ? 'Sin movimiento de dinero.' : out ? 'Todavía no se pagó.' : 'Sin cobros.')}</p>
+      ${out ? '' : r.imported ? '<p class="soft">Viene de tu planilla. El PDF original está en Drive.</p>' : `<button class="main wide" data-act="pdf" data-id="${id}">PDF de la boleta</button>`}
+      ${left(r) > 0 && !readOnly ? `<h2>${out ? 'Pago' : 'Cobro'}</h2><form data-form="collect" data-id="${id}" data-pay="${uid()}"><div class="row"><label class="grow">${out ? 'Pagado' : 'Entró'} el<input type="date" name="d" required min="${r.d}" max="${today()}" value="${today()}"></label><label class="grow">Importe €<input name="c" inputmode="decimal" required value="${Core.plain(left(r))}"></label></div><button class="wide">Marcar como ${out ? 'pagado' : 'cobrada'}</button></form>` : ''}
+      ${sales.length && !out && !r.imported ? `<h2>Imprimir dos en una hoja</h2><div class="row"><select class="grow" id="pair" aria-label="Segunda boleta">${sales.map(s => `<option value="${s.id}">${esc(s.nr)} · ${esc(s.name)}</option>`).join('')}</select><button data-act="sheet" data-id="${id}">Hoja doble</button></div>` : ''}`}
     ${r.file ? `<button class="wide" data-act="receipt" data-id="${id}">Ver comprobante</button>` : out ? '<p class="bad">Falta el comprobante.</p>' : ''}
-    ${readOnly || r.canceledBy || r.stornoOf ? '' : `<details><summary>Anular</summary><p class="soft">${out ? 'El gasto deja de contar, pero queda en el historial.' : 'La boleta se conserva y se crea una Stornorechnung con número propio.'}</p><form data-form="void" data-id="${id}" data-new="${uid()}"><label>Motivo${out ? '' : ' (en alemán, sale en el PDF)'}<input name="reason" required maxlength="60"></label><button class="danger wide">Anular</button></form></details>`}`
+    ${printable(r) && !readOnly ? `<p></p><button class="wide" data-act="printed" data-id="${id}">${r.printed ? 'Volver a poner para imprimir' : 'Ya está impreso'}</button>` : ''}
+    ${readOnly || r.canceledBy || r.stornoOf ? '' : `<details><summary>Anular</summary><p class="soft">${plainVoid(r) ? 'Deja de contar, pero queda en el historial.' : 'La boleta se conserva y se crea una Stornorechnung con número propio.'}</p><form data-form="void" data-id="${id}" data-new="${uid()}"><label>Motivo${plainVoid(r) ? '' : ' (en alemán, sale en el PDF)'}<input name="reason" required maxlength="60"></label><button class="danger wide">Anular</button></form></details>`}`
   scrollTo(0, 0)
 }
 
 /* ---------- Gasto ---------- */
-const newSpend = () => ({ id: uid(), a: area, method: 'Bar', name: '', text: '', c: '', d: today(), account: '', ref: '', file: null })
+const newSpend = () => ({ id: uid(), a: area, method: 'Bar', name: '', text: '', c: '', d: today(), account: '', ref: '', unpaid: false, file: null })
 function spendView() {
   if (!spend) spend = newSpend()
   const s = spend, field = (k, l, x = '') => `<label>${l}<input data-g="${k}" value="${esc(s[k])}" maxlength="80" ${x}></label>`
-  return `<h1>Nuevo gasto</h1>${seg('spend-area', s.a, ['Friseur', 'DJ', 'Privado'])}
+  return `<div class="row between"><h1>Nuevo gasto</h1><button data-tab="suppliers">Proveedores</button></div>${seg('spend-area', s.a, ['Friseur', 'DJ', 'Privado'])}
     <form data-form="spend" autocomplete="off"><label>Foto o PDF del comprobante<input type="file" data-change="file" accept="image/*,application/pdf"></label>${s.file ? `<p class="ok">Listo: ${esc(s.file.name)}</p>` : ''}
-    ${field('name', 'Proveedor')}${field('c', 'Importe €', 'inputmode="decimal"')}${field('text', 'Qué compraste (en alemán)')}<label>Fecha de pago<input type="date" data-g="d" value="${s.d}" max="${today()}"></label>
-    <p class="soft">¿Cómo lo pagaste? Überweisung incluye tarjeta y débito.</p>${seg('spend-method', s.method, ['Bar', 'Überweisung'])}
+    ${field('name', 'Proveedor', 'list="suppliers"')}<datalist id="suppliers">${suppliers().map(x => `<option value="${esc(x.name)}">`).join('')}</datalist>${field('c', 'Importe €', 'inputmode="decimal"')}${field('text', 'Qué compraste (en alemán)')}<label class="check"><input type="checkbox" data-g="unpaid"${s.unpaid ? ' checked' : ''}> Todavía no lo pagué</label><label>Fecha de pago (o de la factura, si falta pagar)<input type="date" data-g="d" value="${s.d}" max="${today()}"></label>
+    <p class="soft">¿Cómo se paga? Überweisung incluye tarjeta y débito.</p>${seg('spend-method', s.method, ['Bar', 'Überweisung'])}
     <details><summary>Datos para la contadora</summary>${field('ref', 'Número de factura')}${field('account', 'Gegenkonto')}</details>
     <button class="main wide">Guardar gasto</button></form>`
 }
 
-/* ---------- Cierre ---------- */
-function closeView() {
-  const a = area === 'Privado' ? 'Friseur' : area, c = Core.closing(rows(), a, month, data.settings.cash[a] || 0)
-  const book = (name, list, info) => `<div class="box"><h2>${name}</h2><p>${list.length ? `${list.length} ${list.length === 1 ? 'movimiento' : 'movimientos'}` : 'Keine Buchungen'}<br><small>${info}</small></p><div class="row"><button class="grow" data-act="book" data-v="${name}">PDF</button><button class="grow" data-act="csv" data-v="${name}">CSV</button></div></div>`
-  return `<h1>Cierre del mes</h1>${seg('area', a, ['Friseur', 'DJ'])}${monthInput()}
+/* ---------- Proveedores ---------- */
+function suppliersView() {
+  const year = month.slice(0, 4), spent = n => Core.sum(rows().filter(r => r.kind === 'expense' && r.d.startsWith(year) && r.name.toLowerCase() === n.toLowerCase()).map(total))
+  if (supplier) {
+    const x = supplier, f = (k, l, more = '') => `<label>${l}<input name="${k}" value="${esc(x[k])}" maxlength="80" ${more}></label>`, pick = (k, l, o) => `<label>${l}<select name="${k}">${o.map(v => `<option${v === x[k] ? ' selected' : ''}>${v}</option>`).join('')}</select></label>`
+    return `<h1>${x.id ? esc(x.name) : 'Nuevo proveedor'}</h1><form data-form="supplier" autocomplete="off">${f('name', 'Nombre', 'required')}${f('email', 'Mail desde el que manda las facturas', 'type="email" autocapitalize="off"')}${pick('a', 'Es para', ['Friseur', 'DJ', 'Privado'])}${pick('method', 'Se paga con', ['Überweisung', 'Bar'])}${f('text', 'Qué compro siempre (en alemán)')}${f('account', 'Gegenkonto')}<button class="main wide">Guardar proveedor</button></form><p></p>${x.id ? '<button class="danger wide" data-act="supplier-remove">Quitar de la lista</button><p></p>' : ''}<button class="wide" data-act="supplier-close">Volver</button>`
+  }
+  return `<h1>Proveedores</h1>${readOnly ? '' : '<button class="main wide" data-act="supplier">Agregar proveedor</button><p></p>'}${suppliers().length ? `<div class="list">${suppliers().map(x => `<button data-act="supplier" data-id="${x.id}"><span>${esc(x.name)}<small>${x.a} · ${esc(x.email || 'sin mail')}</small></span><b>${euro(spent(x.name))}</b></button>`).join('')}</div><p class="soft">El importe es lo comprado en ${year}.</p>` : '<p class="soft">Agregá a quién le comprás. Al cargar un gasto, la app completa el resto.</p>'}`
+}
+
+/* ---------- Libros ---------- */
+function booksView() {
+  const a = area === 'Privado' ? 'Friseur' : area, head = `<h1>Libros</h1>${seg('book-tab', book, ['Caja', 'Diario', 'Cierre'])}${seg('area', a, ['Friseur', 'DJ'])}${monthInput()}`
+  return head + { Caja: cashView, Diario: journalView, Cierre: closeView }[book](a)
+}
+const line = (f, n, small) => `<button data-act="detail" data-id="${f.r.id}"><span>${esc(f.r.name)}<small>${de(f.d)} · ${esc(f.r.nr || f.r.items[0].t)}${small}</small></span><b class="${n < 0 ? 'bad' : 'ok'}">${n < 0 ? '−' : '+'}${euro(Math.abs(n))}</b></button>`
+function cashView(a) {
+  const c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), counts = (data.counts || []).filter(x => x.a === a && !!x.test === isTest() && x.d.startsWith(month))
+  return `<div class="box nums"><div><small>Empieza</small><b>${euro(c.opening)}</b></div><div><small>Entró</small><b>${euro(Core.sum(c.kasse.map(f => Math.max(0, f.n))))}</b></div><div><small>Salió</small><b>${euro(Core.sum(c.kasse.map(f => Math.max(0, -f.n))))}</b></div></div>
+    <div class="total"><span>En caja</span><span class="num">${euro(c.end)}</span></div>
     ${c.negative ? '<div class="note">La caja queda en negativo. Falta un ingreso o el saldo inicial en Ajustes.</div>' : ''}
+    ${c.kasse.length ? `<div class="list">${c.kasse.map(f => line(f, f.n, ' · quedan ' + euro(f.b))).join('')}</div>` : '<p class="soft">No hubo efectivo este mes.</p>'}
+    <p></p><div class="row"><button class="grow" data-act="book" data-v="Kasse">PDF</button><button class="grow" data-act="csv" data-v="Kasse">CSV</button></div>
+    ${readOnly ? '' : `<h2>Mover efectivo</h2><form data-form="move" data-id="${uid()}" data-a="${a}"><label>Qué hago<select name="type">${Object.entries(Core.MOVES).map(([k, v]) => `<option value="${k}"${k === move ? ' selected' : ''}>${v}</option>`).join('')}</select></label><div class="row"><label class="grow">Fecha<input type="date" name="d" required max="${today()}" value="${today()}"></label><label class="grow">Importe €<input name="c" inputmode="decimal" required></label></div><label>Nota (en alemán, opcional)<input name="text" maxlength="60"></label><button class="wide">Guardar movimiento</button></form>
+    <h2>Contar la caja</h2><form data-form="count" data-a="${a}"><label>Efectivo que hay ahora €<input name="c" inputmode="decimal" required></label><button class="wide">Comparar y guardar</button></form>`}
+    ${counts.length ? `<h2>Conteos</h2>${counts.slice().reverse().map(x => `<p>${de(x.d)}: contaste ${euro(x.counted)}. ${x.counted === x.expected ? 'Coincide.' : `<span class="bad">${x.counted > x.expected ? 'Sobran' : 'Faltan'} ${euro(Math.abs(x.counted - x.expected))}.</span>`}</p>`).join('')}` : ''}`
+}
+function journalView(a) {
+  const j = Core.journal(rows(), a, month)
+  return `<div class="box nums"><div><small>Servicios</small><b>${euro(j.service)}</b></div><div><small>Productos</small><b>${euro(j.product)}</b></div><div><small>Gastos</small><b>${euro(j.out)}</b></div></div>
+    <div class="total"><span>Ganancia</span><span class="num">${euro(j.profit)}</span></div><p class="soft">Cuenta el dinero que ya entró o salió. No descuenta impuestos.</p>
+    ${j.list.length ? `<div class="list">${j.list.map(f => line(f, f.n, f.m === 'Bar' ? ' · Caja' : ' · Banco')).join('')}</div>` : '<p class="soft">No hay movimientos este mes.</p>'}
+    <p></p><div class="row"><button class="grow" data-act="book" data-v="Journal">PDF</button><button class="grow" data-act="csv" data-v="Journal">CSV</button></div>`
+}
+function closeView(a) {
+  const c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), toPrint = rows().filter(r => r.a === a && r.d.startsWith(month) && printable(r) && !r.printed), own = toPrint.filter(r => r.kind === 'sale')
+  const book = (name, list, info) => `<div class="box"><h2>${name}</h2><p>${list.length ? `${list.length} ${list.length === 1 ? 'movimiento' : 'movimientos'}` : 'Keine Buchungen'}<br><small>${info}</small></p><div class="row"><button class="grow" data-act="book" data-v="${name}">PDF</button><button class="grow" data-act="csv" data-v="${name}">CSV</button></div></div>`
+  return `${c.negative ? '<div class="note">La caja queda en negativo. Falta un ingreso o el saldo inicial en Ajustes.</div>' : ''}
     ${book('Kasse', c.kasse, `Empieza con ${euro(c.opening)} y termina con ${euro(c.end)}`)}${book('Bank', c.bank, 'Ordenado por fecha de pago. Todavía no se compara con el extracto.')}
+    ${toPrint.length ? `<h2>Para imprimir</h2>${own.length ? `<button class="main wide" data-act="print-all">Boletas en hoja doble (${own.length})</button><p></p>` : ''}<div class="list">${toPrint.map(rowButton).join('')}</div>` : ''}
+    ${c.owed.length ? `<h2>Falta pagar</h2><div class="list">${c.owed.map(rowButton).join('')}</div>` : ''}
     ${c.noReceipt.length ? `<h2>Gastos sin comprobante</h2><div class="list">${c.noReceipt.map(rowButton).join('')}</div>` : ''}
     ${c.open.length ? `<h2>Falta cobrar</h2><div class="list">${c.open.map(rowButton).join('')}</div>` : ''}`
 }
@@ -201,10 +243,11 @@ function settingsView() {
     <details><summary>Servicios y precios</summary><p class="soft">Un servicio por línea: código ; nombre ; precio ; ayuda. Sin precio, la app lo pregunta.</p><textarea name="catalog" rows="15" spellcheck="false">${esc(s.catalog)}</textarea></details>
     <details><summary>Productos</summary><p class="soft">Un producto por línea: código ; nombre ; precio.</p><textarea name="products" rows="8" spellcheck="false">${esc(s.products)}</textarea></details>
     <label>Objetivo anual €<input name="target" inputmode="decimal" value="${Core.plain(s.target)}"></label><button class="main wide">Guardar ajustes</button></form>
+    <details><summary>Traer boletas de la planilla</summary><form data-form="import"><p class="soft">Elegí el archivo, o copiá las filas de la hoja Friseur o DJ y pegalas acá. Las repetidas se saltean.</p><label>Archivo<input type="file" name="file" accept=".tsv,.txt,text/plain,text/tab-separated-values"></label><label>O pegá las filas<textarea name="text" rows="5"></textarea></label><button class="wide">Traer boletas</button></form></details>
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     <div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.2</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.3</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -228,6 +271,17 @@ const acts = {
   pdf: b => { const r = find(b.dataset.id); return deliver(Pdf.single(r), r.nr + '.pdf') },
   sheet: b => { const p = [find(b.dataset.id), find($('pair').value)].sort((x, y) => x.nr.localeCompare(y.nr)); return deliver(Pdf.sheet(p), p.map(x => x.nr).join('_') + '.pdf') },
   receipt: async b => { const r = find(b.dataset.id); await deliver(await Store.file(r.file), r.fileName) },
+  'book-tab': b => { book = b.dataset.v; render() },
+  supplier: b => { supplier = suppliers().find(x => x.id === b.dataset.id) || { a: area }; render(); scrollTo(0, 0) },
+  'supplier-close': () => { supplier = null; render() },
+  'supplier-remove': async () => { const { id, name } = supplier; if (!confirm(`¿Quitar a ${name} de la lista? Sus gastos quedan.`)) return; await commit(`Proveedor quitado: ${name}`, n => { n.settings.suppliers = n.settings.suppliers.filter(x => x.id !== id) }); supplier = null; render() },
+  printed: async b => { const { id } = b.dataset; await commit(r => `${r.nr || r.name}: ${r.printed ? 'impreso' : 'para imprimir'}`, n => { const r = n.entries.find(x => x.id === id); r.printed = r.printed ? '' : today(); return r }); detail(id) },
+  'print-all': async () => {
+    const a = area === 'Privado' ? 'Friseur' : area, list = rows().filter(r => r.kind === 'sale' && r.a === a && r.d.startsWith(month) && printable(r) && !r.printed).sort((x, y) => x.nr.localeCompare(y.nr))
+    if (!await deliver(Pdf.sheet(list), `${isTest() ? 'TEST-' : ''}${a}-${month}-Rechnungen.pdf`) || readOnly) return
+    if (!confirm('¿Marcar estas boletas como impresas?')) return
+    const ids = new Set(list.map(r => r.id)); await commit(`${list.length} boletas impresas`, n => n.entries.forEach(r => { if (ids.has(r.id)) r.printed = today() })); render()
+  },
   'spend-area': b => { spend.a = b.dataset.v; render() },
   'spend-method': b => { spend.method = b.dataset.v; render() },
   book: b => exportBook(b.dataset.v, 'pdf'),
@@ -243,9 +297,9 @@ const acts = {
   }
 }
 function exportBook(name, type) {
-  const a = area === 'Privado' ? 'Friseur' : area, c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), list = Core.closingRows(c, name)
+  const a = area === 'Privado' ? 'Friseur' : area, c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), diary = name === 'Journal', list = diary ? Core.journalRows(Core.journal(rows(), a, month)) : Core.closingRows(c, name)
   const file = `${isTest() ? 'TEST-' : ''}${a}-${month}-${name}`, [y, m] = month.split('-')
-  return deliver(type === 'csv' ? new Blob([Core.csv(list)], { type: 'text/csv' }) : Pdf.book(`${name} ${a} ${m}/${y}`, isTest() ? 'TEST – Entwurf' : 'Alle Beträge in EUR', list), `${file}.${type}`)
+  return deliver(type === 'csv' ? new Blob([Core.csv(list, diary ? [4, 5, 6, 7] : undefined)], { type: 'text/csv' }) : Pdf.book(`${name} ${a} ${m}/${y}`, isTest() ? 'TEST – Entwurf' : 'Alle Beträge in EUR', list), `${file}.${type}`)
 }
 const forms = {
   create: async (f, v) => {
@@ -261,22 +315,46 @@ const forms = {
   review: () => { if (readOnly) throw Error('Este aparato es solo de consulta.'); draft(); sale.step = 'review'; render(); scrollTo(0, 0) },
   collect: async (f, v) => {
     const { id, pay } = f.dataset
-    await commit(r => `Cobro de ${r.nr} · ${v.c} €`, n => Core.collect(n, id, pay, v.d, Core.money(v.c), today())); detail(id); toast('Cobro guardado.')
+    await commit(r => `${r.nr ? 'Cobro de ' + r.nr : 'Pago a ' + r.name} · ${v.c} €`, n => Core.collect(n, id, pay, v.d, Core.money(v.c), today())); detail(id); toast(find(id).nr ? 'Cobro guardado.' : 'Pago guardado.')
   },
   void: async (f, v) => {
     const { id } = f.dataset, reason = v.reason.trim()
     if (!reason) throw Error('Escribí el motivo.')
-    if (find(id).kind === 'expense') { await commit(`Gasto anulado: ${find(id).name} · ${reason}`, n => { n.entries.find(r => r.id === id).voided = reason }); return go(tab) }
+    if (plainVoid(find(id))) { await commit(`Anulado: ${find(id).nr || find(id).name} · ${reason}`, n => { n.entries.find(r => r.id === id).voided = reason }); return go(tab) }
     const s = await commit(r => `Storno ${r.nr} de ${r.stornoOf} · ${reason}`, n => Core.storno(n, id, f.dataset.new, today(), reason)); detail(s.id); toast('Boleta anulada.')
   },
   spend: async () => {
     const s = spend, file = s.file
-    const x = { id: s.id, a: s.a, name: s.name.trim(), text: s.text.trim(), c: Core.money(s.c), d: s.d, issued: today(), method: s.method, account: s.account.trim(), ref: s.ref.trim(), test: isTest() }
-    if (file) Object.assign(x, { file: s.id, fileName: file.name, hash: file.hash })
+    const x = { id: s.id, a: s.a, name: s.name.trim(), text: s.text.trim(), c: Core.money(s.c), d: s.d, issued: today(), method: s.method, account: s.account.trim(), ref: s.ref.trim(), unpaid: s.unpaid, test: isTest() }
+    if (file) Object.assign(x, { file: s.id, fileName: file.name, fileType: file.type, hash: file.hash })
     const dup = Core.duplicates(data, { ...x, kind: 'expense' })
     if (dup.length && !confirm(`Ya hay un gasto parecido: ${dup[0].name}, ${de(dup[0].d)}, ${euro(total(dup[0]))}. ¿Guardarlo igual?`)) return
     await commit(`Gasto ${x.name} · ${euro(x.c)}`, n => Core.addExpense(n, x), file && { id: s.id, bytes: file.bytes, type: file.type })
     spend = null; area = x.a; month = x.d.slice(0, 7); go('home'); toast('Gasto guardado.')
+  },
+  supplier: async (f, v) => {
+    const id = supplier.id || uid(), x = { id, name: v.name.trim(), email: v.email.trim().toLowerCase(), a: v.a, method: v.method, text: v.text.trim(), account: v.account.trim() }
+    if (!x.name) throw Error('Falta el nombre.')
+    if (suppliers().some(p => p.id !== id && p.name.toLowerCase() === x.name.toLowerCase())) throw Error('Ese proveedor ya está en la lista.')
+    await commit(`Proveedor ${x.name}`, n => { n.settings.suppliers = [...(n.settings.suppliers || []).filter(p => p.id !== id), x].sort((p, q) => p.name.localeCompare(q.name)) })
+    supplier = null; render(); toast('Proveedor guardado.')
+  },
+  move: async (f, v) => {
+    const x = { id: f.dataset.id, a: f.dataset.a, type: v.type, c: Core.money(v.c), d: v.d, issued: today(), text: v.text.trim(), test: isTest() }
+    await commit(`${v.type} · ${euro(x.c)}`, n => Core.addMove(n, x)); month = x.d.slice(0, 7); render(); toast('Movimiento guardado.')
+  },
+  count: async (f, v) => {
+    const a = f.dataset.a, d = today(), counted = Core.money(v.c), expected = Core.closing(rows().map(r => ({ ...r, pay: r.pay.filter(p => p.d <= d) })), a, d.slice(0, 7), data.settings.cash[a] || 0).end
+    await commit(`Caja ${a} contada: ${euro(counted)}, según la app ${euro(expected)}`, n => { (n.counts ||= []).push({ a, d, counted, expected, test: isTest() }) })
+    month = d.slice(0, 7); render(); toast(counted === expected ? 'La caja coincide.' : `${counted > expected ? 'Sobran' : 'Faltan'} ${euro(Math.abs(counted - expected))}.`)
+  },
+  import: async (f, v) => {
+    const text = v.file?.size ? await v.file.text() : v.text
+    if (!text.trim()) throw Error('Elegí el archivo o pegá las filas.')
+    const res = Core.importSheet(structuredClone(data), text, catalog(), isTest(), uid)
+    if (!res.added) throw Error(res.repeated ? 'Esas boletas ya estaban cargadas.' : 'No encontré boletas en ese texto. ' + res.bad.slice(0, 3).join(' · '))
+    await commit(`Planilla: ${res.added} boletas`, n => Core.importSheet(n, text, catalog(), isTest(), uid))
+    go('home'); toast(`${res.added} boletas cargadas.${res.repeated ? ` ${res.repeated} ya estaban.` : ''}${res.bad.length ? ' No pude leer: ' + res.bad.join(' · ') : ''}`)
   },
   settings: async (f, v) => {
     Core.parseList(v.products); if (!Core.parseList(v.catalog).length) throw Error('La lista de servicios está vacía.')
@@ -300,7 +378,7 @@ const forms = {
 }
 const changes = {
   month: e => { if (e.value) { month = e.value; render() } },
-  product: e => { if (e.value !== '') { const p = products()[e.value]; addItem({ q: 100, t: p.name, u: p.u }); render() } },
+  product: e => { if (e.value !== '') { const p = products()[e.value]; addItem({ q: 100, t: p.name, u: p.u, k: 'p' }); render() } },
   file: async e => {
     const f = e.files[0]
     if (!f) return
@@ -326,8 +404,16 @@ document.addEventListener('input', e => {
       if (old) { sale.addr = old.addr; const t = document.querySelector('[data-s=addr]'); t.value = old.addr; if (t.closest('details')) t.closest('details').open = true }
     }
   }
-  if (g) spend[g] = v
-  if (n) { sale.items[n][f] = v; totals() }
+  if (g) {
+    spend[g] = g === 'unpaid' ? e.target.checked : v
+    const x = g === 'name' && suppliers().find(p => p.name.toLowerCase() === v.trim().toLowerCase())
+    if (x) { Object.assign(spend, { name: x.name, a: x.a, method: x.method, account: x.account || spend.account, text: spend.text || x.text })
+      // Sin redibujar: así no se pierde el teclado ni el toque en Guardar.
+      for (const k of ['text', 'account']) document.querySelector(`[data-g=${k}]`).value = spend[k]
+      for (const [act, val] of [['spend-area', spend.a], ['spend-method', spend.method]]) document.querySelectorAll(`[data-act=${act}]`).forEach(b => b.setAttribute('aria-pressed', b.dataset.v === val))
+    }
+  }
+  if (n) { sale.items[n][f] = f === 'k' ? e.target.checked ? 'p' : '' : v; totals() }
 })
 document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.s === 'codes') { e.preventDefault(); once(async () => acts.codes()) } })
 

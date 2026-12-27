@@ -70,9 +70,17 @@ const step = m => console.log('ok  ' + m)
   await expense('beleg.pdf'); await shot(p, '5-gasto'); await p.click('text=Guardar gasto'); await text(p, 'Gasto guardado')
   await p.click('.list button:has-text("Lieferant")'); eq.deepEqual(fs.readFileSync(await save(p, () => p.click('text=Ver comprobante'))), receipt); step('gasto con comprobante idéntico al original')
 
-  await tab(p, 'Inicio'); await shot(p, '6-inicio'); await tab(p, 'Cierre'); await text(p, 'termina con 33,00 €'); await shot(p, '7-cierre')
+  await tab(p, 'Inicio'); await shot(p, '6-inicio'); await tab(p, 'Libros'); await text(p, 'quedan 33,00 €')
+  await p.selectOption('[data-form=move] [name=type]', 'Zur Bank'); await p.fill('[data-form=move] [name=c]', '10'); await p.click('text=Guardar movimiento'); await text(p, 'quedan 23,00 €')
+  await p.selectOption('[data-form=move] [name=type]', 'Einlage'); await p.fill('[data-form=move] [name=c]', '10'); await p.click('text=Guardar movimiento'); await text(p, 'Movimiento guardado')
+  await p.fill('[data-form=count] [name=c]', '30'); await p.click('text=Comparar y guardar'); await text(p, 'Faltan 3,00'); await shot(p, '7-caja'); step('caja: mover efectivo y contar')
+  await p.click('[data-act=book-tab][data-v=Diario]'); eq.match(await p.textContent('.total .num'), /^33,00/); await shot(p, '7-diario'); await save(p, () => p.click('[data-act=book][data-v=Journal]')); step('diario: servicios 27, productos 10, gastos 4, ganancia 33')
+  await p.click('[data-act=book-tab][data-v=Cierre]'); await text(p, 'termina con 33,00 €'); await save(p, () => p.click('[data-act=print-all]')); await text(p, 'boletas impresas').catch(() => {}); await p.waitForSelector('[data-act=print-all]', { state: 'detached' }); await text(p, 'Lieferant'); step('imprimir pendientes y marcarlas'); await shot(p, '7-cierre')
   const csv = fs.readFileSync(await save(p, () => p.click('[data-act=csv][data-v=Kasse]')), 'utf8'); eq.match(csv, /"Endbestand";"";"";"";"33,00"/); await save(p, () => p.click('[data-act=book][data-v=Kasse]')); await save(p, () => p.click('[data-act=book][data-v=Bank]')); step('cierre Kasse y Bank')
 
+  await tab(p, 'Gasto'); await p.click('text=Proveedores'); await p.click('text=Agregar proveedor'); await p.fill('[name=name]', 'Haarshop'); await p.fill('[name=email]', 'Rechnung@Muster.de'); await p.selectOption('[name=a]', 'Friseur'); await p.fill('[name=text]', 'Farbe'); await p.click('text=Guardar proveedor'); await text(p, 'rechnung@muster.de'); await shot(p, '8-proveedores')
+  await tab(p, 'Gasto'); await p.click('[data-act=spend-area][data-v=DJ]'); await p.fill('[data-g=name]', 'haarshop'); eq.equal(await p.inputValue('[data-g=text]'), 'Farbe'); eq.equal(await p.getAttribute('[data-act=spend-method][data-v=Überweisung]', 'aria-pressed'), 'true')
+  await p.fill('[data-g=c]', '50'); await p.check('[data-g=unpaid]'); await p.click('text=Guardar gasto'); await text(p, 'Falta pagar'); await p.click('.list button:has-text("Haarshop")'); await p.click('text=Marcar como pagado'); await text(p, 'Pago guardado'); step('proveedor completa el gasto; pendiente y pagado')
   const q = await page(c1); await q.fill('[name=pass]', 'equivocada-1'); await q.click('text=Entrar'); await text(q, 'La clave no es correcta')
   await q.fill('[name=pass]', PASS); await q.click('text=Entrar'); await text(q, 'Cobrado')
   const issue = async (x, n) => { await tab(x, 'Boleta'); await x.fill('[data-s=name]', n); await x.fill('[data-s=codes]', 'hs'); await x.click('[data-act=codes]'); await x.click('text=Revisar boleta'); await x.click('text=Emitir boleta') }
@@ -89,12 +97,13 @@ const step = m => console.log('ok  ' + m)
   await w.click('.list button:has-text("Lieferant")'); eq.deepEqual(fs.readFileSync(await save(w, () => w.click('text=Ver comprobante'))), receipt)
   await tab(w, 'Boleta'); await w.fill('[data-s=name]', 'x'); await w.click('text=Revisar boleta'); await text(w, 'solo de consulta'); step('copia restaurada en otro aparato, que queda como consulta')
 
+  await tab(w, 'Inicio'); await tab(p, 'Ajustes'); await p.click('summary:has-text("Traer boletas")'); await p.fill('[name=text]', 'FR-2026-0900\tMuster\tfb+kur\t60.00 €\tShampoo\t30,00 €\t90.00 €\t05.12.2026\t05.12.2026\t\t\tTRUE\tFALSE'); await p.click('button:has-text("Traer boletas")'); await text(p, '1 boletas cargadas'); step('traer de la planilla')
   await tab(p, 'Ajustes'); await p.check('[data-form=live] input'); await p.click('button:has-text("Pasar a boletas definitivas")'); await text(p, 'número definitivo'); await issue(p, 'Echt'); await text(p, 'FR-' + new Date().getFullYear() + '-0166 guardada')
   await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await shot(p, '8-definitivo'); step('definitivas: empiezan en 0166 y no cuentan las pruebas')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.2.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.3.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.2.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'guardada'); await save(s, () => s.click('text=PDF de la boleta')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.3.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'guardada'); await save(s, () => s.click('text=PDF de la boleta')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()
