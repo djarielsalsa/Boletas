@@ -210,9 +210,31 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await now(p); eq.equal(fr().length, a1.length + 1); eq.ok(fr().includes(`FR-${year}-0170.pdf`))
   await m.reload(); await m.fill('[name=pass]', PASS); await m.click('text=Entrar'); await cloud(m); await tab(m, 'Libros'); await m.click('[data-act=book-tab][data-v=Libro]'); await save(m, () => m.click('[data-act=month-bills]')); await now(m); eq.equal(fr().length, a1.length + 1); step('cada boleta llega al Drive una sola vez, la haga quien la haga')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.22.html'))) {
+  // Lo que encontró la revisión de ChatGPT.
+  const enter = async x => { await x.fill('[name=pass]', PASS); await x.click('text=Entrar'); await text(x, 'Este mes') }
+  await tab(p, 'Anotar'); await p.click('[data-act=sale-area][data-v=Friseur]'); await p.fill('[data-s=name]', 'Doble Cobro'); await p.fill('[data-s=codes]', 'hs'); await p.click('[data-act=codes]'); await p.click('[data-act=method][data-v=Überweisung]'); await p.click('text=Revisar y anotar'); await p.click('[data-act=issue]'); await text(p, 'anotada en el libro'); await now(p); await now(m)
+  fault = true; for (const x of [p, m]) { await tab(x, 'Inicio'); await x.click('.list button:has-text("Doble Cobro") >> nth=0'); await x.click('text=Marcar como cobrada'); await text(x, 'Cobro guardado') }
+  await cloud(p, /Sin conexión/); fault = false; await now(p); await now(m); await now(p); errors.splice(0)
+  for (const x of [p, m]) eq.equal(await x.evaluate(() => { const r = rows().find(r => r.name === 'Doble Cobro'); return [paid(r), left(r), r.review.length].join() }), '2000,0,1')
+  await tab(p, 'Inicio'); await text(p, 'Pagos para revisar'); await p.click('.list button:has-text("Doble Cobro") >> nth=0'); await p.click('text=Entendido'); await p.waitForFunction(() => !rows().some(r => r.review)); step('el mismo cobro en dos aparatos se cuenta una vez')
+
+  await tab(p, 'Ajustes'); const joined = await save(p, () => p.click('text=Guardar copia')); await now(p); const rev = await p.evaluate(() => link.rev), c4 = await phone(); await drive(c4); const k = await page(c4)
+  await k.click('text=Ya tengo una copia'); await k.setInputFiles('[name=file]', joined); await k.fill('[name=pass]', PASS); await k.click('button:has-text("Abrir la copia")'); await text(k, 'Solo consulta')
+  for (const again of [false, true]) { if (again) { await k.reload(); await enter(k) } eq.deepEqual(await k.evaluate(() => [readOnly, linked(), link.key]), [true, false, '']); await tab(k, 'Anotar'); await k.fill('[data-s=name]', 'x'); await k.click('text=Revisar y anotar'); await text(k, 'solo de consulta') }
+  await now(p); eq.equal(await p.evaluate(() => link.rev), rev); step('una copia conectada al Drive se abre solo para consulta y no manda nada'); await c4.close()
+
+  await tab(p, 'Anotar'); await p.fill('[data-s=name]', 'Interrumpida'); await p.evaluate(() => { document.getElementById('voice').hidden = false }); await p.fill('#heard', 'combo hombre, todavía no pagó'); await text(p, 'Todavía no pagó'); await p.click('text="Poner"'); eq.equal(await p.isChecked('[data-change=unpaid]'), true)
+  await tab(p, 'Gasto'); await p.fill('[data-g=name]', 'Ticket'); await p.setInputFiles('[type=file]', { name: 't.pdf', mimeType: 'application/pdf', buffer: receipt }); await text(p, 'Listo:'); await p.evaluate(() => { touched = 0; return idle() }).catch(() => {}); await p.waitForSelector('[name=pass]')
+  await enter(p); await shot(p, '21-seguir'); await p.click('text=Seguir con el gasto de Ticket'); await text(p, 'Listo: t.pdf'); eq.equal(await p.evaluate(() => spend.file.bytes.byteLength), receipt.length); await p.fill('[data-g=c]', '3'); await p.click('text=Guardar gasto'); await text(p, 'Gasto guardado')
+  await p.click('text=Seguir con la boleta de Interrumpida'); const cash = () => p.evaluate(() => Core.closing(rows(), 'Friseur', today().slice(0, 7), 0).end), was = await cash(); await p.click('text=Revisar y anotar'); await text(p, 'No entra en la caja'); await p.click('[data-act=issue]'); await text(p, 'anotada en el libro'); eq.equal(await cash(), was)
+  await p.waitForTimeout(1000); await p.reload(); await enter(p); eq.equal(await p.locator('text=Seguir con').count(), 0); step('se bloquea sola, recupera la boleta y la foto, y lo que no se pagó no entra en la caja')
+
+  await tab(p, 'Ajustes'); await p.click('text=Aparatos conectados'); await p.click('text=Ver la lista'); await text(p, '(este)'); await shot(p, '22-aparatos'); eq.equal(await p.locator('[data-act=device-off]').count(), 1); await p.click('[data-act=device-off]'); await text(p, 'Aparato quitado'); await m.evaluate(() => background()); await cloud(m, /no tiene permiso/); await issue(m, 'Sin permiso'); await text(m, 'no tiene permiso'); await now(p); errors.splice(0)
+  step('un aparato quitado ya no lee, guarda ni anota')
+
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.23.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.22.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.23.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

@@ -1,6 +1,6 @@
 # Buchhaltung: plan y estado
 
-Versión 0.22. Extracto del banco: se carga el CSV y se compara con los libros. Gemini como asistente dentro de la app. El Drive es la base: iPhone, Mac y Windows trabajan con los mismos datos. Cada boleta se guarda sola en el Drive, por área, año y mes. Boletas de Friseur y Eventos con los diseños propios. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
+Versión 0.23. Correcciones de la revisión de ChatGPT. Extracto del banco: se carga el CSV y se compara con los libros. Gemini como asistente dentro de la app. El Drive es la base: iPhone, Mac y Windows trabajan con los mismos datos. Cada boleta se guarda sola en el Drive, por área, año y mes. Boletas de Friseur y Eventos con los diseños propios. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
 
 ## Cómo funciona
 
@@ -45,11 +45,13 @@ Versión 0.22. Extracto del banco: se carga el CSV y se compara con los libros. 
 - Formato de Kasse y Bank, y lista de Gegenkonto.
 - Cómo conservar los originales (GoBD) y las E-Rechnungen recibidas.
 
-## Límites de la 0.22
+## Límites de la 0.23
 
-- La dirección de Apps Script se puede abrir desde cualquier lado; sin la clave que genera la app no hace nada. La clave va cifrada en la app y dentro de la copia de seguridad.
+- La dirección de Apps Script se puede abrir desde cualquier lado; sin la clave de un aparato anotado no hace nada. Cada aparato tiene la suya y se puede quitar desde otro. El enlace para sumar uno sirve una vez, durante 15 minutos. Quitar un aparato no borra la copia cifrada que ya tiene.
+- La app comparte origen con las demás páginas de la misma cuenta de GitHub Pages. Falta un dominio propio.
+- El historial guarda qué había antes en cada cambio, pero no está sellado: no alcanza por sí solo para la GoBD.
 - Todavía no se probó con el Drive real ni con aparatos reales. La planilla y los comprobantes quedan legibles en el Drive; los datos de la app, cifrados.
-- Una boleta a medio escribir se pierde si se cierra la app sin tocar "Guardar como borrador".
+- Lo que está a medio anotar se guarda cifrado solo en ese aparato y se recupera al entrar. La app se bloquea a los 5 minutos sin uso.
 - Un PDF dañado o con contraseña no entra en el paquete: queda una hoja que lo avisa.
 - La voz la pasa a texto el navegador o el teclado del iPhone, no la app: según el aparato, el audio puede ir a Apple o a Google. En la app instalada en el iPhone se dicta con el micrófono del teclado, porque ahí el navegador no deja escuchar directamente.
 - A Google le llega lo que se le dice a Gemini, las listas de precios, la boleta en curso y, si se le pregunta por los libros, las líneas que encuentra (nombres e importes). No le llegan IBAN, Steuernummer ni comprobantes.

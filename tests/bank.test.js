@@ -25,3 +25,8 @@ test('compara el banco con el libro', () => {
   eq.deepEqual(r.noSale.map(l => l.who), ['Desconocido']); eq.deepEqual(r.noCost.map(l => l.who), ['Temu', 'Temu']); eq.deepEqual(r.missing.map(f => f.r.id), [4]); eq.equal(r.set.length, 1)
   eq.deepEqual([r.in, r.out], [17699, 13699]); eq.deepEqual(r.payees[0], { who: 'HAARSHOP GMBH', n: 8000, times: 1 }); eq.equal(r.payees[1].times, 2)
 })
+test('dos boletas iguales de posibles: elige Ari, en cualquier orden', () => {
+  const s = (id, name) => ({ id, kind: 'sale', a: 'Friseur', nr: 'FR-2026-000' + id, name, d: '2026-05-01', issued: '2026-05-01', method: 'Überweisung', items: [{ q: 100, t: 'x', u: 4500 }], pay: [] }), x = { a: 'Friseur', d: '2026-05-03', n: 4500, who: 'Unbekannt', text: '' }
+  for (const l of [[s(1, 'Ana'), s(2, 'Berta')], [s(2, 'Berta'), s(1, 'Ana')]]) { const r = B.compare(l, [x], 'Friseur', '2026-05'); eq.equal(r.ready.length, 1); eq.deepEqual(r.ready[0].options.map(o => o.id).sort(), [1, 2]) }
+  eq.equal(B.compare([s(1, 'Ana'), s(2, 'Berta')], [{ ...x, who: 'Berta B.' }], 'Friseur', '2026-05').ready[0].f.r.id, 2); eq.equal(B.compare([s(1, 'Ana'), s(2, 'Berta')], [{ ...x, text: 'FR-2026-0001' }], 'Friseur', '2026-05').ready[0].options, undefined)
+})

@@ -160,3 +160,8 @@ test('combos de mujer: waschen + SCH con su largo + Fön', () => {
   for (const [t, u] of [['waschen +sch kurs +Fön', 4000], ['waschen +sch Mittel +Fön', 4500], ['(waschen +sch lange +Fön)', 5000], ['waschen +sch extra lange  +Fön', 6000], ['Combo Frau 1', 4000], ['Combo Frau2', 4500], ['combo frau lange', 5000], ['combo frau extra lange', 6000], ['(w,sch,fön)', null]]) eq.deepEqual(go(t), [[1, u]], t)
   eq.deepEqual(go('2(w,sch lang,fön)+fb'), [[2, 5000], [1, null]])
 })
+test('anotar otra vez lo mismo no duplica; con otro importe, avisa', () => {
+  const d = { entries: [], drafts: [], events: [], settings: {} }, x = { id: 'u', a: 'Friseur', name: 'Muster', d: '2026-12-10', issued: '2026-12-10', method: 'Bar', addr: '', items: [{ q: 100, t: 'Schnitt', u: 4200 }] }
+  const r = C.issue(d, x); eq.equal(C.issue(d, structuredClone(x)), r); eq.throws(() => C.issue(d, { ...x, items: [{ q: 100, t: 'Schnitt', u: 5100 }] }), /ya quedó anotada/); eq.equal(d.entries.length, 1)
+  const p = C.issue(d, { ...x, id: 'v', unpaid: true }); eq.equal(C.left(p), 4200); eq.equal('unpaid' in p, false); eq.equal(C.closing(d.entries, 'Friseur', '2026-12', 0).end, 4200)
+})

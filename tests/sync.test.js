@@ -24,3 +24,17 @@ test('planilla: una fila por boleta, con producto aparte y lo pendiente', () => 
   const t = S.sheet(C, C.view(d, false), '2026'); eq.deepEqual(t.map(x => x.rows.length), [2, 2, 1, 2]); eq.deepEqual(t[1].rows[1].slice(2, 11), ['2 DJ', 100, 'CD', 10, 110, '2026-12-10', '2026-12-10', 'Bar', 0]); eq.equal(t[0].rows[1][10], 60)
   for (const x of t) for (const r of x.rows) eq.equal(r.length, x.rows[0].length)
 })
+test('el mismo cobro desde dos aparatos se cuenta una vez, en cualquier orden', () => {
+  for (const flip of [false, true]) {
+    const b = base(), x = clone(b), y = clone(b); C.collect(x, 'a', 'p1', '2026-12-11', 6000, '2026-12-12'); C.collect(y, 'a', 'p2', '2026-12-12', 6000, '2026-12-12')
+    const m = flip ? S.merge(b, y, x) : S.merge(b, x, y), r = m.entries[0]; eq.equal(C.paid(r), 6000); eq.equal(C.left(r), 0); eq.equal(r.review.length, 1); eq.equal(r.pay[0].id, flip ? 'p1' : 'p2'); eq.match(m.events.at(-1).text, /60,00/)
+    eq.ok(S.same(S.merge(flip ? x : y, m, flip ? x : y), m))
+  }
+  // Se anuló en uno y se cobró en el otro: el cobro no queda sumando.
+  const b = base(), x = clone(b), y = clone(b); C.collect(x, 'a', 'p1', '2026-12-11', 6000, '2026-12-12'); C.storno(y, 'a', 's', '2026-12-12', 'x')
+  const m = S.merge(b, x, y); eq.equal(C.sum(C.flows(m.entries).map(f => f.n)), 0); eq.equal(m.entries.find(r => r.id === 'a').review.length, 1)
+})
+test('servicio de diciembre hecho en enero: planilla y número en el año nuevo', () => {
+  const d = base(); C.issue(d, sale('n', { d: '2026-12-31', issued: '2027-01-02' })); C.storno(d, 'a', 's', '2027-01-03', 'x')
+  const of = y => S.sheet(C, C.view(d, false), y)[0].rows.slice(1).map(r => [r[0], r[7], r[12]]); eq.deepEqual(of('2026'), [['FR-2026-0001', '2026-12-10', '2026-12-10']]); eq.deepEqual(of('2027'), [['FR-2027-0001', '2027-01-02', '2026-12-31'], ['FR-2027-0002', '2027-01-03', '2026-12-10']])
+})

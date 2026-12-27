@@ -31,7 +31,7 @@ module.exports = (code, tops = ['03.Friseur Rechnung', '02.Dj Rechnung ', 'Frise
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => mem[k] ?? null, setProperty: (k, v) => { mem[k] = v } }) },
     DriveApp: { getFolderById: get, getFileById: get, createFolder: n => { const f = new Folder(n); all.push(f); return f }, searchFolders: q => { const s = /contains "(.+?)"/.exec(q)[1].toLowerCase(); return iter(all.filter(f => f.name.toLowerCase().includes(s))) } },
     SpreadsheetApp: { openById: id => books.get(id), create: n => { const f = node(Object.assign(new Item(), { name: n, bytes: Buffer.alloc(0) })), tabs = [new Tab('Hoja 1')], b = { tabs, getId: () => f.id, getSheets: () => tabs, getSheetByName: x => tabs.find(t => t.name === x) || null, insertSheet: x => { const t = new Tab(x); tabs.push(t); return t }, setSpreadsheetLocale() {}, setSpreadsheetTimeZone() {} }; books.set(f.id, b); f.book = b; return b } },
-    Utilities: { base64Decode: s => Buffer.from(s, 'base64'), base64Encode: b => Buffer.from(b).toString('base64'), newBlob: blob, formatDate: (d, z, f) => d.toISOString().slice(0, 10) },
+    Utilities: { DigestAlgorithm: { SHA_256: 'sha256' }, computeDigest: (a, s) => [...require('node:crypto').createHash(a).update(s).digest()], base64Decode: s => Buffer.from(s, 'base64'), base64Encode: b => Buffer.from(b).toString('base64'), newBlob: blob, formatDate: (d, z, f) => d.toISOString().slice(0, 10) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: s => ({ s, setMimeType() { return this } }) }
   }
   vm.createContext(ctx); vm.runInContext(code, ctx)

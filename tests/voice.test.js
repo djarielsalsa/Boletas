@@ -54,3 +54,9 @@ test('corte en seco y combo Waschen + SCH + Fön', () => {
     ['corte de mujer melena', [W + ' – mittellang', 4500]], ['corte de mujer en seco largo', [T, 3500]], ['lavado, corte de hombre, peinado', ['Waschen, Herrenschnitt & Styling', 2700]]
   ]) eq.deepEqual(go(t), want, t)
 })
+test('lo que todavía no se pagó no se da por cobrado', () => {
+  for (const t of ['Friseur combo hombre, todavía no pagó', 'cliente Ana, combo hombre, no me pagó todavía', 'combo hombre no ha pagado', 'combo hombre noch nicht bezahlt', 'combo hombre, falta pagar', 'combo hombre, paga después']) {
+    const r = V.parse(t, C.parseList(C.CATALOG)); eq.equal(r.unpaid, true, t); eq.deepEqual(r.items.map(i => i.u), [2700], t); eq.equal(r.method, '', t); if (!/^Fri/.test(t)) eq.deepEqual(r.unknown, [], t)
+  }
+  const r = V.parse('cliente Ana, combo hombre, pagó en efectivo', C.parseList(C.CATALOG)); eq.equal(r.unpaid, false); eq.equal(r.method, 'Bar'); eq.equal(r.name, 'Ana')
+})

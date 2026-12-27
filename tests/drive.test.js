@@ -5,12 +5,13 @@ const Drive = require('../lib/drive.js')
 const fake = require('./fake-drive.js')
 function world(tops) {
   const w = fake(Drive.script('clave'), tops)
-  return { ...w, post: q => JSON.parse(w.raw(JSON.stringify({ key: 'clave', id: 'r1', pdf: 'JVBERi0x', issued: '2027-01-05', ...q }))) }
+  JSON.parse(w.raw(JSON.stringify({ key: 'clave', op: 'enroll', mine: 'a'.repeat(48), name: 'iPhone' })))
+  return { ...w, send: q => JSON.parse(w.raw(JSON.stringify(q))), post: q => JSON.parse(w.raw(JSON.stringify({ key: 'a'.repeat(48), id: 'r1', pdf: 'JVBERi0x', issued: '2027-01-05', ...q }))) }
 }
 test('Drive: usa las carpetas que ya existen, también con nombres escritos distinto', () => {
   const w = world(), [fr, dj] = w.all
   fr.createFolder('FR-2026-A.B.').createFolder('09.Septiembre 2026'); dj.createFolder('DAL-2025 ').createFolder('DJ 11.2025')
-  eq.deepEqual(w.post({ ping: true }), { ok: true, version: 2, folders: ['03.Friseur Rechnung', '02.Dj Rechnung'] })
+  eq.deepEqual(w.post({ ping: true }), { ok: true, version: 3, folders: ['03.Friseur Rechnung', '02.Dj Rechnung'] })
   eq.deepEqual(w.post({ nr: 'FR-2026-0100', issued: '2026-09-02' }), { ok: true }); eq.deepEqual(w.post({ nr: 'DAL-2025-0009', issued: '2025-11-30' }), { ok: true })
   eq.deepEqual(w.paths(fr), ['FR-2026-A.B./09.Septiembre 2026/FR-2026-0100.pdf']); eq.deepEqual(w.paths(dj), ['DAL-2025 /DJ 11.2025/DAL-2025-0009.pdf'])
 })
@@ -27,7 +28,7 @@ test('Drive: no repite ni reemplaza, y las pruebas van aparte', () => {
 })
 test('Drive: rechaza clave mala, datos raros y carpeta dudosa', () => {
   const w = world()
-  eq.match(w.post({ key: 'x', ping: true }).error, /clave/)
+  eq.match(w.post({ key: 'x', ping: true }).error, /permiso/)
   for (const bad of [{ nr: '../FR-2027-0001' }, { nr: 'FR-2027-0001', issued: '2027-13-01' }, { nr: 'FR-2027-0001', pdf: 'PGh0bWw+' }]) eq.match(w.post(bad).error, /incompleta/)
   eq.match(world(['02.Dj Rechnung']).post({ nr: 'FR-2027-0001' }).error, /No encontré/); eq.match(world(['03.Friseur Rechnung', '04.Friseur Rechnung']).post({ nr: 'FR-2027-0001' }).error, /más de una/)
   eq.equal(Drive.valid('https://script.google.com/macros/s/AK_x-1/exec'), true); eq.equal(Drive.valid('https://evil.example/macros/s/a/exec'), false)
@@ -51,4 +52,13 @@ test('Drive: la planilla lleva fechas y números de verdad y neutraliza fórmula
   eq.equal(r[0], '\'=HYPERLINK("x")'); eq.equal(r[1], 12.5); eq.equal(r[2].getMonth(), 11)
   w.post({ op: 'sheet', year: '2026', rev: 4, tabs: [{ ...tabs[0], rows: [['vieja']], money: [] }] }); eq.equal(w.tab('Buchhaltung 2026', 'Friseur').length, 2)
   w.post({ op: 'sheet', year: '2026', rev: 6, tabs }); eq.equal(w.paths(w.app()).length, 1); eq.equal(w.book('Buchhaltung 2026').tabs.length, 2)
+})
+test('Drive: cada aparato tiene su clave, el enlace sirve una vez y se puede quitar', () => {
+  const w = world(), A = 'a'.repeat(48), B = 'b'.repeat(48), X = 'c'.repeat(48), code = 'd'.repeat(48)
+  for (const key of ['clave', B]) eq.match(w.send({ key, op: 'pull', rev: 0 }).error, /permiso/)
+  eq.match(w.send({ key: 'clave', op: 'enroll', mine: B }).error, /ya se usó/); eq.ok(w.send({ key: 'clave', op: 'enroll', mine: A }).ok, 'repetir el mismo pedido no falla')
+  eq.match(w.send({ key: B, op: 'invite', code }).error, /permiso/); eq.ok(w.send({ key: A, op: 'invite', code }).ok); eq.match(w.send({ key: code, op: 'pull', rev: 0 }).error, /permiso/)
+  eq.ok(w.send({ key: code, op: 'enroll', mine: B, name: 'Mac' }).ok); eq.match(w.send({ key: code, op: 'enroll', mine: X }).error, /ya se usó/); eq.ok(w.send({ key: B, op: 'pull', rev: 0 }).ok)
+  const { devices } = w.send({ key: A, op: 'devices' }); eq.deepEqual(devices.map(d => [d.name, d.me]), [['iPhone', true], ['Mac', false]]); eq.ok(!JSON.stringify(devices).includes(B))
+  eq.ok(w.send({ key: A, op: 'revoke', id: devices[1].id }).ok); eq.match(w.send({ key: B, op: 'pull', rev: 0 }).error, /permiso/); eq.match(w.send({ key: A, op: 'revoke', me: true }).error, /único/)
 })

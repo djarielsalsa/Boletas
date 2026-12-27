@@ -39,10 +39,18 @@ async function keep(next, l, file) {
   await Store.save({ ...next, link: l }, file)
   data = next; link = l; Pdf.setLogos(data.settings.logos)
 }
+// Para poder reconstruir el historial: qué había antes en cada campo que cambió. Lo nuevo no tiene antes.
+function before(a, b) {
+  const old = new Map(a.entries.map(r => [r.id, r])), diff = (x, y, skip = []) => Object.fromEntries([...new Set([...Object.keys(x), ...Object.keys(y)])].filter(k => !skip.includes(k) && !Sync.same(x[k], y[k])).map(k => [k, x[k] ?? null]))
+  const out = b.entries.flatMap(r => { const o = old.get(r.id), d = o ? diff(o, r) : null; return !o ? [{ id: r.id, nuevo: true }] : Object.keys(d).length ? [{ id: r.id, antes: d }] : [] })
+  const s = diff(a.settings, b.settings, ['logos', 'gemini', 'products', 'catalog', 'suppliers'])
+  return Object.keys(s).length ? [...out, { id: 'ajustes', antes: s }] : out
+}
 function changed(message, change) {
   if (readOnly) throw Error('Este aparato es solo de consulta. Las boletas se hacen en el teléfono.')
   const next = structuredClone(data), result = change(next)
-  next.events.push({ at: new Date().toISOString(), text: typeof message === 'function' ? message(result) : message })
+  const was = before(data, next)
+  next.events.push({ at: new Date().toISOString(), text: typeof message === 'function' ? message(result) : message, ...(was.length && { was }) })
   return { next, result }
 }
 // Los cambios se aplican a una copia y solo valen si el guardado termina bien. Al Drive van enseguida, por detrás.
@@ -72,7 +80,11 @@ let syncing = null, soon, cloud = ''
 const sync = () => syncing ||= bring().finally(() => { syncing = null })
 async function bring() {
   for (let i = 0; i < 8 && linked(); i++) {
-    const got = await Drive.pull(link, { rev: link.rev })
+    const got = await Drive.pull(link, { rev: link.rev }).catch(async e => {
+      // Se pegó en Google un código nuevo: este aparato se anota otra vez, sin que Ari tenga que hacer nada.
+      if (!e.denied || !link.setup) throw e
+      await Drive.enroll(link.url, link.setup, link.key, NAME); return Drive.pull(link, { rev: link.rev })
+    })
     if (!got.rev && link.rev) throw Error('No encuentro los datos de la app en el Drive. Fijate si se borró "Buchhaltung App" y recuperala de la papelera.')
     if (got.rev > link.rev) {
       const theirs = await Store.unpack(got.box)
@@ -104,7 +116,7 @@ async function receiptFile(r) {
 const sent = {}
 async function sendSheets() {
   const test = isTest(), all = rows()
-  for (const year of new Set(all.map(r => r.d.slice(0, 4)))) {
+  for (const year of new Set(all.map(r => Core.when(r).slice(0, 4)))) {
     const tabs = Sync.sheet(Core, all, year), mark = JSON.stringify([test, tabs])
     if (sent[year] === mark) continue
     await Drive.sheet(link, { year, test, tabs, rev: link.rev }); sent[year] = mark
@@ -208,12 +220,44 @@ function lockScreen(exists, mode) {
         <p class="note">Si perdés la clave, los datos no se pueden recuperar. Guardala en Contraseñas del iPhone.</p>
         <button class="main wide">Empezar</button></form><button class="wide" data-act="join-screen">Ya uso la app en otro aparato</button><p></p><button class="wide" data-act="restore-screen">Ya tengo una copia</button>`)
 }
+const NAME = /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'Windows' : 'Aparato'
+// Lo que está a medio anotar se guarda cifrado en este aparato, para seguir después de una llamada o un bloqueo.
+let kept = '', keptFile = '', saving, touched = Date.now()
+const spendStarted = () => spend && (spend.name || spend.c || spend.text || spend.file)
+async function keepWork() {
+  if (!data || readOnly) return
+  const g = spendStarted() ? spend : null, s = started() ? { ...sale, step: 'edit' } : null, file = g?.file
+  const text = s || g ? JSON.stringify({ sale: s, spend: g && { ...g, file: file ? { name: file.name, type: file.type, hash: file.hash } : null } }) : ''
+  if (text === kept) return
+  kept = text
+  const old = keptFile; keptFile = file?.hash || ''
+  await Store.keepWork(text, keptFile === old ? undefined : file || null).catch(() => { kept = '' })
+}
+async function takeWork() {
+  const w = !readOnly && await Store.work()
+  if (!w) return
+  if (w.sale && !find(w.sale.id)) sale = w.sale
+  if (w.spend && !find(w.spend.id)) spend = w.spend
+}
+const LOCK = 5 * 60000
+async function idle() {
+  if (!data || busy || asking || tape || ear || Date.now() - touched < LOCK) return
+  await keepWork(); location.reload()
+}
+for (const e of ['pointerdown', 'keydown', 'input']) addEventListener(e, () => { touched = Date.now(); clearTimeout(saving); saving = setTimeout(keepWork, 800) }, true)
+document.addEventListener('visibilitychange', () => {
+  // Lo que muestra el iPhone al cambiar de app no deja ver los libros.
+  document.body.classList.toggle('away', document.hidden)
+  if (document.hidden) keepWork(); else idle()
+})
+setInterval(idle, 15000)
 async function enter({ link: l, ...d }) {
   // La 0.13 guardaba la conexión dentro de los ajustes; ahora es propia de cada aparato.
   if (d.settings.drive) { l ||= { ...d.settings.drive, rev: 0, off: true }; delete d.settings.drive }
   data = d; link = l || null; Pdf.setLogos(data.settings.logos); readOnly = !linked() && (await Store.role()) === 'consulta'
   $('lock').hidden = true; $('lock').innerHTML = ''; $('app').hidden = false
-  navigator.storage?.persist?.()
+  navigator.storage?.persist?.(); touched = Date.now()
+  await takeWork()
   go('home')
   background()
 }
@@ -242,10 +286,12 @@ function home() {
   const open = mine.filter(r => r.kind === 'sale' && left(r) > 0), owed = mine.filter(r => r.kind === 'expense' && left(r) > 0), cash = Core.closing(all, area, month, data.settings.cash[area] || 0), year = month.slice(0, 4), a = Core.annual(all, year), T = data.settings.target
   const level = a >= T ? 'Llegaste al objetivo.' : a >= T * .98 ? 'Estás muy cerca del objetivo.' : a >= T * .92 ? 'Te acercás al objetivo.' : a >= T * .8 ? 'Pasaste el 80 % del objetivo.' : ''
   const last = data.settings.lastBackup, days = last ? Math.floor((Date.now() - Date.parse(last)) / 864e5) : null
-  const list = mine.filter(r => r.d.startsWith(month)).sort((x, y) => y.d.localeCompare(x.d) || (y.nr || '').localeCompare(x.nr || ''))
+  const list = mine.filter(r => Core.when(r).startsWith(month)).sort((x, y) => y.d.localeCompare(x.d) || (y.nr || '').localeCompare(x.nr || ''))
   return `${seg('area', area, ['Friseur', 'DJ', 'Privado'])}${monthInput()}${cloudLine()}
     ${data.entries.length && !readOnly && !linked() && (days === null || days >= 7) ? `<div class="note row between"><span class="grow">${days === null ? 'Todavía no hiciste una copia de seguridad.' : `La última copia es de hace ${days} días.`}</span><button data-act="backup">Hacer copia</button></div>` : ''}
+    ${started() ? `<button class="main wide" data-tab="sale">Seguir con ${sale.name.trim() ? 'la boleta de ' + esc(sale.name.trim()) : 'la boleta a medio anotar'}</button><p></p>` : ''}${spendStarted() ? `<button class="wide" data-tab="spend">Seguir con el gasto${spend.name ? ' de ' + esc(spend.name) : ''}</button><p></p>` : ''}
     ${draftList()}
+    ${mine.some(r => r.review?.length) ? `<h2>Pagos para revisar</h2><p class="soft">Llegaron desde dos aparatos y pasaban el total. No los conté dos veces.</p><div class="list">${mine.filter(r => r.review?.length).map(rowButton).join('')}</div>` : ''}
     <div class="box nums">${area === 'Privado' ? '' : `<div><small>Cobrado</small><b>${euro(income)}</b></div>`}<div><small>Gastos</small><b>${euro(costs)}</b></div>${area === 'Privado' ? '' : `<div><small>Ganancia</small><b>${euro(income - costs)}</b></div><div><small>En caja</small><b>${euro(cash.end)}</b></div><div><small>Por cobrar</small><b>${euro(Core.sum(open.map(left)))}</b></div>`}<div><small>Por pagar</small><b>${euro(Core.sum(owed.map(left)))}</b></div></div>
     ${area === 'Privado' ? '' : `<div class="box"><div class="row between"><small>Cobrado en ${year}, Friseur y Eventos</small><small>objetivo ${euro(T)}</small></div><b>${euro(a)}</b><progress aria-label="Avance del objetivo anual" max="${T}" value="${Math.max(0, a)}"></progress>${level ? `<div class="note">${level} Hablalo con el Steuerberater.</div>` : ''}</div>`}
     ${open.length ? `<h2>Falta cobrar</h2><div class="list">${open.map(rowButton).join('')}</div>` : ''}
@@ -294,7 +340,7 @@ const chatTools = {
     })
     if (!sale || sale.step === 'review') sale = { ...(sale || newSale()), step: 'edit' }
     const other = name && Core.flat(name) !== Core.flat(sale.name)
-    Object.assign(sale, { a, items: [], codes: '', ...(name && { name: known || name }), ...(x.direccion ? { addr: short(x.direccion, 200) } : other && { addr: '' }), ...(day(x.fecha) && { d: x.fecha }), ...(['Bar', 'Überweisung'].includes(x.pago) && { method: x.pago }) })
+    Object.assign(sale, { a, items: [], codes: '', ...(name && { name: known || name }), ...(x.direccion ? { addr: short(x.direccion, 200) } : other && { addr: '' }), ...(day(x.fecha) && { d: x.fecha }), ...(['Bar', 'Überweisung'].includes(x.pago) && { method: x.pago }), ...(typeof x.sin_pagar === 'boolean' && { unpaid: x.sin_pagar }) })
     items.forEach(addItem); knownAddress()
     const miss = [!sale.name && 'cliente', !items.length && 'servicios', ...items.filter(i => i.u == null).map(i => 'precio de ' + i.t), a === 'DJ' && !sale.addr && 'dirección', x.fecha && !day(x.fecha) && 'una fecha válida que no sea futura', !x.pago && 'confirmar la forma de pago'].filter(Boolean)
     return { total: euro(formTotal(sale)), renglones: sale.items.map(i => ({ descripcion: i.t, cantidad: i.qt, precio: i.ut || null })), pago: sale.method, fecha: sale.d, falta: miss }
@@ -307,11 +353,11 @@ const chatTools = {
     return { listo: true, falta: [!c && 'importe', !spend.text && 'qué se compró', !x.pago && !old && 'forma de pago', 'foto del comprobante'].filter(Boolean) }
   },
   consultar(x) {
-    const from = String(x.desde), to = String(x.hasta), a = x.area && areaKey(x.area), q = Core.flat(short(x.buscar, 60)), all = rows().filter(r => ['sale', 'expense'].includes(r.kind) && (!a || r.a === a) && (!x.tipo || (x.tipo === 'gastos') === (r.kind === 'expense')) && (!q || Core.flat([r.name, r.nr, ...r.items.map(i => i.t)].join(' ')).includes(q)))
+    const from = String(x.desde), to = String(x.hasta), a = x.area && areaKey(x.area), q = Core.flat(short(x.buscar, 60)), all = rows().filter(r => ['sale', 'expense'].includes(r.kind) && (a ? r.a === a : r.a !== 'Privado') && (!x.tipo || (x.tipo === 'gastos') === (r.kind === 'expense')) && (!q || Core.flat([r.name, r.nr, ...r.items.map(i => i.t)].join(' ')).includes(q)))
     if (![from, to].every(d => /^\d{4}-\d\d-\d\d$/.test(d))) throw Error('Las fechas van como AAAA-MM-DD.')
     const inside = d => d >= from && d <= to, found = all.filter(r => (x.pendientes ? left(r) > 0 : true) && inside(r.d)).sort((p, r) => r.d.localeCompare(p.d)), of = k => found.filter(r => r.kind === k), f = Core.flows(all).filter(y => inside(y.d)), sum = k => Core.sum(f.filter(y => y.r.kind === k).map(y => y.n))
     return { modo: isTest() ? 'datos de prueba' : 'datos reales', cobrado_en_esas_fechas: euro(sum('sale')), pagado_en_gastos_en_esas_fechas: euro(0 - sum('expense')), boletas: of('sale').length, total_boletas: euro(Core.sum(of('sale').map(total))), falta_cobrar: euro(Core.sum(of('sale').map(left))), gastos: of('expense').length, total_gastos: euro(Core.sum(of('expense').map(total))), falta_pagar: euro(Core.sum(of('expense').map(left))),
-      lineas: found.slice(0, 40).map(r => ({ fecha: r.d, numero: r.nr, nombre: r.name, area: label(r.a), que: r.items.map(i => i.t).join(' + '), total: euro(total(r)), falta: left(r) ? euro(left(r)) : undefined })), ...(found.length > 40 && { aviso: `Hay ${found.length} líneas; van las 40 últimas. Los totales son de todas.` }) }
+      ...(!a && { incluye: 'Friseur y Eventos, sin Privado' }), ...((x.detalle || q || x.pendientes) && { lineas: found.slice(0, 40).map(r => ({ fecha: r.d, numero: r.nr, nombre: r.name, area: label(r.a), que: r.items.map(i => i.t).join(' + '), total: euro(total(r)), falta: left(r) ? euro(left(r)) : undefined })) }), ...(found.length > 40 && { aviso: `Hay ${found.length} líneas; van las 40 últimas. Los totales son de todas.` }) }
   }
 }
 const showChat = () => { if (tab !== 'chat') return; render(); document.querySelector('.chat').lastElementChild?.scrollIntoView({ block: 'nearest' }) }
@@ -383,7 +429,7 @@ let ear = null, deaf = false
 const understand = text => Voice.parse(text, catalog(), offers(), [...new Set(data.entries.filter(r => r.kind === 'sale').map(r => r.name))], sale.a)
 function voicePreview() {
   const text = $('heard').value.trim(), r = understand(text)
-  $('understood').innerHTML = !text ? '' : [r.name && `Cliente: ${r.name}`, ...r.items.map(i => `${Core.qtyText(i.q)} × ${i.t}: ${i.u != null ? euro(i.u) : i.tiers?.length ? `elegí ${i.tiers.map(unit).join(', ').replace(/, (?=[^,]*$)/, ' o ')} €` : 'falta el precio'}`), r.method && `Pago: ${r.method}`].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('') + (r.unknown.length ? `<p class="bad">No entendí: ${esc(r.unknown.join(', '))}</p>` : '')
+  $('understood').innerHTML = !text ? '' : [r.name && `Cliente: ${r.name}`, ...r.items.map(i => `${Core.qtyText(i.q)} × ${i.t}: ${i.u != null ? euro(i.u) : i.tiers?.length ? `elegí ${i.tiers.map(unit).join(', ').replace(/, (?=[^,]*$)/, ' o ')} €` : 'falta el precio'}`), r.method && `Pago: ${r.method}`, r.unpaid && 'Todavía no pagó'].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('') + (r.unknown.length ? `<p class="bad">No entendí: ${esc(r.unknown.join(', '))}</p>` : '')
 }
 function voiceState(on) {
   $('mic').textContent = on ? 'Escuchando… tocá para terminar' : '🎤 Dictar'; $('mic').setAttribute('aria-pressed', on)
@@ -395,9 +441,10 @@ function voiceApply() {
   const text = $('heard').value.trim()
   if (!text) throw Error('No escuché nada. Probá otra vez.')
   const r = understand(text)
-  if (!r.items.length && !r.name && !r.method) throw Error('No reconocí ningún servicio. Probá, por ejemplo: "combo 2 mujer y color 60".')
+  if (!r.items.length && !r.name && !r.method && !r.unpaid) throw Error('No reconocí ningún servicio. Probá, por ejemplo: "combo 2 mujer y color 60".')
   sale.a = r.area; if (r.name) { sale.name = r.name; knownAddress() }
   if (r.method) sale.method = r.method
+  if (r.unpaid) sale.unpaid = true
   r.items.forEach(addItem); render()
   document.querySelectorAll('.item')[sale.items.findIndex(i => !i.ut)]?.scrollIntoView({ block: 'center' })
   const miss = r.items.filter(i => i.u == null).map(i => i.t)
@@ -441,6 +488,7 @@ function saleView() {
     <button type="button" class="wide" data-act="blank">Agregar otro renglón</button>
     <div class="total"><span>Total</span><span id="sum" class="num"></span></div>
     ${seg('method', sale.method, ['Bar', 'Überweisung'])}
+    ${sale.method === 'Bar' ? `<label class="check"><input type="checkbox" data-change="unpaid"${sale.unpaid ? ' checked' : ''}> Todavía no me pagó</label>` : ''}
     <button class="main wide">Revisar y anotar</button></form><p></p>
     ${readOnly ? '' : `<button class="wide" data-act="draft-save">Guardar como borrador</button>`}${drafts().some(x => x.id === sale.id) ? '<p></p><button class="danger wide" data-act="draft-drop">Borrar este borrador</button>' : ''}`
 }
@@ -468,7 +516,7 @@ function draft() {
     if (!i.ut.trim()) throw Error(`Falta el precio de "${i.t}".`)
     return { q: Core.quantity(i.qt), t: i.t.trim(), u: Core.priceOf(i.ut, i.tiers), ...(i.k && { k: 'p' }) }
   })
-  const r = { id: sale.id, a: sale.a, name: sale.name.trim(), addr: sale.addr.trim(), d: sale.d, issued: today(), method: sale.method, items, test: isTest(), from: { ...data.settings.sender[sale.a] } }
+  const r = { id: sale.id, a: sale.a, name: sale.name.trim(), addr: sale.addr.trim(), d: sale.d, issued: today(), method: sale.method, ...(sale.unpaid && sale.method === 'Bar' && { unpaid: true }), items, test: isTest(), from: { ...data.settings.sender[sale.a] } }
   Core.validateSale(r)
   return r
 }
@@ -483,7 +531,7 @@ function reviewView() {
   return `<h1>Revisar</h1>${paper(r)}
     ${dup.length ? `<div class="note">Ya hay una boleta igual (${esc(dup[0].nr)}): mismo cliente, fecha e importe.</div>` : ''}
     ${r.a === 'Friseur' && total(r) > 25000 && !r.addr ? '<div class="note">Pasa los 250 €. Normalmente hace falta la dirección del cliente.</div>' : ''}
-    <p class="soft">${!navigator.onLine ? 'Sin internet no se asigna número: queda como borrador y no cuenta como cobrada.' : `${r.method === 'Bar' ? `Queda cobrada en efectivo el ${de(r.d)}.` : 'Queda por cobrar hasta que entre la transferencia.'} Número: ${esc(Core.nextNumber(data, r.a, r.issued.slice(0, 4), r.test))}`}</p>
+    <p class="soft">${!navigator.onLine ? 'Sin internet no se asigna número: queda como borrador y no cuenta como cobrada.' : `${r.unpaid ? 'Queda por cobrar. No entra en la caja hasta que la marques cobrada.' : r.method === 'Bar' ? `Queda cobrada en efectivo el ${de(r.d)}.` : 'Queda por cobrar hasta que entre la transferencia.'} Número: ${esc(Core.nextNumber(data, r.a, r.issued.slice(0, 4), r.test))}${linked() ? ' (se confirma en el Drive al anotar)' : ''}`}</p>
     <button class="main wide" data-act="issue">${navigator.onLine ? 'Anotar en el libro' : 'Guardar como borrador'}</button><p></p><button class="wide" data-act="edit">Corregir</button>`
 }
 
@@ -498,6 +546,7 @@ function detail(id) {
   const r = find(id), out = r.kind === 'expense', isMove = r.kind === 'move', sales = rows().filter(x => x.kind === 'sale' && !x.imported && x.id !== id).sort((a, b) => b.issued.localeCompare(a.issued) || b.nr.localeCompare(a.nr)).slice(0, 40)
   $('view').innerHTML = `<button data-tab="${tab}">Volver</button><h1>${isMove ? 'Movimiento' : out ? 'Gasto' : r.stornoOf ? 'Anulación' : 'Boleta'}</h1>${paper(r)}
     ${r.canceledBy ? `<div class="note">Anulada con ${esc(r.canceledBy)}.</div>` : ''}${r.stornoOf ? `<div class="note">Anula la boleta ${esc(r.stornoOf)}.</div>` : ''}
+    ${r.review?.length ? `<div class="note">Pago repetido desde otro aparato: ${r.review.map(p => `${euro(p.c)} el ${de(p.d)}`).join(', ')}. No lo conté.${readOnly ? '' : `<p></p><button data-act="review-ok" data-id="${id}">Entendido</button>`}</div>` : ''}
     ${isMove ? '' : `<p>${r.pay.map(p => `${out ? 'Pagado' : p.c < 0 ? 'Devuelto' : 'Cobrado'} el ${de(p.d)}: ${euro(Math.abs(p.c))}`).join('<br>') || (r.canceledBy || r.stornoOf ? 'Sin movimiento de dinero.' : out ? 'Todavía no se pagó.' : 'Sin cobros.')}</p>
       ${out ? '' : r.imported ? '<p class="soft">Viene de tu planilla. El PDF original está en Drive.</p>' : `<button class="main wide" data-act="pdf" data-id="${id}">Hacer la boleta</button>${linked() ? DRIVE[r.drive] || '' : ''}`}
       ${left(r) > 0 && !readOnly ? `<h2>${out ? 'Pago' : 'Cobro'}</h2><form data-form="collect" data-id="${id}" data-pay="${uid()}"><div class="row"><label class="grow">${out ? 'Pagado' : 'Entró'} el<input type="date" name="d" required min="${r.d}" max="${today()}" value="${today()}"></label><label class="grow">Importe €<input name="c" inputmode="decimal" required value="${Core.plain(left(r))}"></label></div><button class="wide">Marcar como ${out ? 'pagado' : 'cobrada'}</button></form>` : ''}
@@ -539,7 +588,7 @@ function booksView() {
 }
 const line = (f, n, small) => `<button data-act="detail" data-id="${f.r.id}"><span>${esc(f.r.name)}<small>${de(f.d)} · ${esc(f.r.nr || f.r.items[0].t)}${small}</small></span><b class="${n < 0 ? 'bad' : 'ok'}">${n < 0 ? '−' : '+'}${euro(Math.abs(n))}</b></button>`
 // El libro es la fuente: cada línea guarda qué se hizo y cuánto, y de ahí sale la boleta cuando haga falta.
-const ledger = a => rows().filter(r => r.a === a && r.kind === 'sale' && r.d.startsWith(month)).sort((x, y) => y.d.localeCompare(x.d) || y.nr.localeCompare(x.nr))
+const ledger = a => rows().filter(r => r.a === a && r.kind === 'sale' && r.issued.startsWith(month)).sort((x, y) => y.d.localeCompare(x.d) || y.nr.localeCompare(x.nr))
 function ledgerView(a) {
   const list = ledger(a), own = list.filter(r => !r.imported), owes = r => r.stornoOf ? 'anulación' : r.canceledBy ? 'anulada' : left(r) ? 'falta cobrar' : r.method === 'Bar' ? 'Bar' : 'Überweisung'
   return `<div class="total"><span>${list.length} ${list.length === 1 ? 'línea' : 'líneas'}</span><span class="num">${euro(Core.sum(list.map(total)))}</span></div>
@@ -568,7 +617,7 @@ function bankView(a) {
   return `<div class="box nums"><div><small>Entró</small><b>${euro(b.in)}</b></div><div><small>Salió</small><b>${euro(b.out)}</b></div><div><small>Diferencia</small><b>${euro(b.in - b.out)}</b></div></div>
     <p class="soft">Según tus libros, por banco entró ${euro(b.bookIn)} y salió ${euro(b.bookOut)}. ${n(b.same.length, 'movimiento coincide', 'movimientos coinciden')} de ${b.list.length}. Extracto cargado del ${de(b.first)} al ${de(b.last)}.</p>
     ${b.ready.length + b.noSale.length + b.noCost.length + b.missing.length + b.doubt.length ? '' : '<p class="ok">Todo coincide.</p>'}
-    ${part('Ya está en el banco', 'En tus libros figura pendiente.', b.ready.map(p => row(p.x, `${esc(p.f.r.nr || 'Gasto')} · ${esc(p.f.r.name)}`, act('bank-paid', p.x, p.f.r.kind === 'expense' ? 'Marcar pagado' : 'Marcar cobrada', p.f.r.id))))}
+    ${part('Ya está en el banco', 'En tus libros figura pendiente.', b.ready.map(p => row(p.x, p.options ? 'Hay más de una posible. ¿Cuál es?' : `${esc(p.f.r.nr || 'Gasto')} · ${esc(p.f.r.name)}`, p.options ? p.options.slice(0, 6).map(r => act('bank-paid', p.x, `${esc(r.nr || r.name)}${r.nr ? ' · ' + esc(r.name) : ''}`, r.id)).join('') : act('bank-paid', p.x, p.f.r.kind === 'expense' ? 'Marcar pagado' : 'Marcar cobrada', p.f.r.id))))}
     ${part('Salió y no está anotado', 'Agregá el gasto con su foto o PDF.', b.noCost.map(x => row(x, '', act('bank-cost', x, 'Agregar gasto') + fine(x))))}
     ${part('Entró y no tiene boleta', a === 'Privado' ? 'Lo privado no lleva boleta.' : 'Puede ser un cobro sin anotar o dinero tuyo.', b.noSale.map(x => row(x, '', (a === 'Privado' ? '' : act('bank-sale', x, 'Hacer boleta')) + fine(x))))}
     ${part('Está en tus libros y no en el banco', 'Revisá la fecha, el importe y si fue en efectivo.', b.missing.map(f => line(f, f.n, '')))}
@@ -585,7 +634,7 @@ function journalView(a) {
     <p></p><div class="row"><button class="grow" data-act="book" data-v="Journal">PDF</button><button class="grow" data-act="csv" data-v="Journal">CSV</button></div>`
 }
 function closeView(a) {
-  const c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), toPrint = rows().filter(r => r.a === a && r.d.startsWith(month) && printable(r) && !r.printed), own = toPrint.filter(r => r.kind === 'sale')
+  const c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), toPrint = rows().filter(r => r.a === a && Core.when(r).startsWith(month) && printable(r) && !r.printed), own = toPrint.filter(r => r.kind === 'sale')
   const book = (name, list, info) => `<div class="box"><h2>${name}</h2><p>${list.length ? `${list.length} ${list.length === 1 ? 'movimiento' : 'movimientos'}` : 'Keine Buchungen'}<br><small>${info}</small></p><div class="row"><button class="grow" data-act="book" data-v="${name}">PDF</button><button class="grow" data-act="csv" data-v="${name}">CSV</button></div></div>`
   const diary = Core.journal(rows(), a, month)
   return `${packBox()}
@@ -600,8 +649,8 @@ function closeView(a) {
 /* ---------- Ajustes ---------- */
 function driveBox() {
   if (linked()) return `<div class="box"><h2>Conectado con el Drive</h2>${cloudLine()}<p>Este aparato y los demás trabajan con los mismos datos. En el Drive quedan las boletas, los comprobantes y la planilla del año.${isTest() ? ' Lo de prueba va aparte, con el nombre TEST.' : ''}</p>
-    <button class="main wide" data-act="link-copy">Copiar el enlace para otro aparato</button><p class="soft">Abrilo en la Mac, en Windows o en otro teléfono y entrá con tu misma clave. No se lo pases a nadie.</p>
-    <button class="wide" data-act="drive-now">Actualizar ahora</button><details><summary>Más opciones</summary><button class="wide" data-act="drive-code">Copiar de nuevo el código de Google</button><p></p><button class="wide" data-act="drive-off">Desconectar este aparato</button></details></div>`
+    <button class="main wide" data-act="link-copy">Copiar el enlace para otro aparato</button><p class="soft">Abrilo en la Mac, en Windows o en otro teléfono y entrá con tu misma clave. Sirve una sola vez, durante 15 minutos.</p>
+    <button class="wide" data-act="drive-now">Actualizar ahora</button><details><summary>Aparatos conectados</summary><p class="soft">Si perdés un teléfono, quitalo desde acá.</p><div id="devices"><button class="wide" data-act="devices">Ver la lista</button></div></details><details><summary>Más opciones</summary><button class="wide" data-act="drive-code">Copiar de nuevo el código de Google</button><p></p><button class="wide" data-act="drive-off">Desconectar este aparato</button></details></div>`
   return `<details><summary>Conectar con el Drive</summary><p class="soft">Se hace una sola vez y desde un solo aparato. Después sumás los otros con un enlace.</p>
     <p>1. Copiá el código. Lleva una clave tuya: no lo compartas.</p><button class="wide" data-act="drive-code">Copiar el código</button>
     <p>2. Abrí script.google.com con tu cuenta, tocá "Nuevo proyecto", borrá lo que hay, pegá el código y guardá.</p>
@@ -631,7 +680,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     ${linked() ? '' : `<div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>`}
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.22</p>`
+    <button class="wide" data-act="history">Descargar el historial de cambios</button><p></p><button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.23</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -663,7 +712,7 @@ const acts = {
     if (!await online()) return keepDraft('Sin internet: quedó como borrador, sin número. Anotala cuando vuelva la señal.')
     let r
     try { r = await numbered(x => `Boleta ${x.nr} · ${euro(total(x))}`, n => Core.issue(n, d)) } catch (e) { if (e.net) return keepDraft('El Drive no respondió: quedó como borrador. Anotala en un momento.'); throw e }
-    sale = null; area = r.a; month = r.d.slice(0, 7); book = 'Libro'; go('books')
+    sale = null; area = r.a; month = Core.when(r).slice(0, 7); book = 'Libro'; go('books')
     // En efectivo no se muestra nada. Una transferencia sí: hace falta la boleta para que el cliente pague.
     if (r.method !== 'Bar') detail(r.id)
     toast(`${r.nr} anotada en el libro.`)
@@ -692,6 +741,7 @@ const acts = {
   sheet: b => { const p = [find(b.dataset.id), find($('pair').value)].sort((x, y) => x.nr.localeCompare(y.nr)); return give(Pdf.sheet(p), p.map(x => x.nr).join('_') + '.pdf', p) },
   receipt: async b => { const r = find(b.dataset.id); await deliver(await receiptFile(r), r.fileName) },
   'book-tab': b => { book = b.dataset.v; render() },
+  'review-ok': async b => { const { id } = b.dataset; await commit(r => `${r.nr || r.name}: pago repetido revisado`, n => { const r = n.entries.find(x => x.id === id); delete r.review; return r }); detail(id) },
   'bank-ok': async b => { const id = b.dataset.line; await commit('Banco: movimiento revisado', n => { const x = n.bank.find(x => x.id === id); x.ok = !x.ok }); render() },
   'bank-paid': async b => {
     const { id } = b.dataset, x = data.bank.find(l => l.id === b.dataset.line)
@@ -714,7 +764,7 @@ const acts = {
   printed: async b => { const { id } = b.dataset; await commit(r => `${r.nr || r.name}: ${r.printed ? 'impreso' : 'para imprimir'}`, n => { const r = n.entries.find(x => x.id === id); r.printed = r.printed ? '' : today(); return r }); detail(id) },
   'month-bills': () => { const list = ledger(area).filter(r => !r.imported).sort((x, y) => x.nr.localeCompare(y.nr)); return give(Pdf.bills(list), `${isTest() ? 'TEST-' : ''}${area}-${month}-Rechnungen.pdf`, list) },
   'print-all': async () => {
-    const a = area, list = rows().filter(r => r.kind === 'sale' && r.a === a && r.d.startsWith(month) && printable(r) && !r.printed).sort((x, y) => x.nr.localeCompare(y.nr))
+    const a = area, list = rows().filter(r => r.kind === 'sale' && r.a === a && r.issued.startsWith(month) && printable(r) && !r.printed).sort((x, y) => x.nr.localeCompare(y.nr))
     if (!await give(Pdf.bills(list), `${isTest() ? 'TEST-' : ''}${a}-${month}-Rechnungen.pdf`, list) || readOnly) return
     if (!confirm('¿Marcar estas boletas como impresas?')) return
     const ids = new Set(list.map(r => r.id)); await commit(`${list.length} boletas impresas`, n => n.entries.forEach(r => { if (ids.has(r.id)) r.printed = today() })); render()
@@ -728,21 +778,34 @@ const acts = {
     if (!readOnly) await commit('Copia de seguridad', n => { n.settings.lastBackup = new Date().toISOString() })
     render(); toast('Copia lista. Guardala en Archivos o en Drive.')
   },
+  history: () => deliver(new Blob([Core.csv([['Zeitpunkt', 'Vorgang', 'Vorher'], ...data.events.map(e => [e.at, e.text, e.was ? JSON.stringify(e.was) : ''])], [])], { type: 'text/csv' }), `Buchhaltung-Historial-${today()}.csv`),
   // Primero copia, dentro del toque; después guarda la clave.
   'drive-code': async () => {
-    const key = link?.key || Drive.newKey()
-    try { await navigator.clipboard.writeText(Drive.script(key)) } catch { throw Error('No pude copiar. Tocá otra vez.') }
-    if (!link) await alone(() => keep(data, { key, rev: 0 }))
+    const setup = link?.setup || Drive.newKey()
+    try { await navigator.clipboard.writeText(Drive.script(setup)) } catch { throw Error('No pude copiar. Tocá otra vez.') }
+    if (link?.setup !== setup) await alone(() => keep(data, linked() ? { ...link, setup } : { rev: 0, ...link, key: Drive.newKey(), setup }))
     toast('Código copiado. Pegalo en Apps Script.')
   },
   'link-copy': async () => {
-    try { await navigator.clipboard.writeText('https://djarielsalsa.github.io/Boletas/' + Drive.link(link)) } catch { throw Error('No pude copiar. Tocá otra vez.') }
-    toast('Enlace copiado. Abrilo en el otro aparato.')
+    const code = Drive.newKey()
+    try { await navigator.clipboard.writeText('https://djarielsalsa.github.io/Boletas/' + Drive.link({ url: link.url, key: code })) } catch { throw Error('No pude copiar. Tocá otra vez.') }
+    toast('Preparando el enlace…')
+    await Drive.invite(link, { code }); toast('Enlace copiado. Sirve una sola vez, durante 15 minutos.')
+  },
+  devices: async () => {
+    const { devices } = await Drive.devices(link, {})
+    $('devices').innerHTML = devices.map(d => `<div class="row between"><span>${esc(d.name)}${d.me ? ' (este)' : ''}<small class="soft"> desde el ${new Date(d.at).toLocaleDateString('es')}</small></span>${d.me ? '' : `<button class="danger" data-act="device-off" data-id="${esc(d.id)}" data-name="${esc(d.name)}">Quitar</button>`}</div>`).join('<p></p>')
+  },
+  'device-off': async b => {
+    if (!confirm(`¿Quitar ${b.dataset.name}? Ya no va a poder leer ni guardar en el Drive.`)) return
+    await Drive.revoke(link, { id: b.dataset.id }); await acts.devices(); toast('Aparato quitado.')
   },
   'drive-now': async () => { await background(); if (tab === 'settings') render(); toast(cloud) },
   'drive-off': async () => {
     if (!confirm('¿Desconectar este aparato? Lo que hay en el Drive queda y los otros aparatos siguen igual. Este queda solo para consulta.')) return
-    await Store.setRole('consulta'); await alone(() => keep(data, { ...link, off: true })); readOnly = true; render(); toast('Aparato desconectado.')
+    // También en Google pierde el permiso, salvo que sea el único aparato o no haya señal.
+    const gone = await Drive.revoke(link, { me: true }).then(() => true, () => false)
+    await Store.setRole('consulta'); await alone(() => keep(data, { ...link, off: true, ...(gone && { key: '' }) })); readOnly = true; render(); toast('Aparato desconectado.')
   },
   role: async () => {
     if (readOnly && !confirm('¿El otro aparato ya no va a hacer boletas? Si los dos emiten, se repiten números.')) return
@@ -783,6 +846,7 @@ function exportBook(name, type) {
   const file = `${isTest() ? 'TEST-' : ''}${a}-${month}-${name}`
   return deliver(type === 'csv' ? new Blob([Core.csv(list, diary ? [4, 5, 6, 7] : undefined)], { type: 'text/csv' }) : Pdf.book(bookTitle(name, a), isTest() ? 'TEST – Entwurf' : 'Alle Beträge in EUR', list), `${file}.${type}`)
 }
+let joining = null
 const forms = {
   create: async (f, v) => {
     if (v.pass !== v.again) throw Error('Las dos claves no son iguales.')
@@ -792,7 +856,9 @@ const forms = {
   restore: async (f, v) => {
     const d = await Store.restore(await v.file.text(), v.pass)
     // Una copia abierta en otro aparato empieza como consulta para no repetir números.
-    await Store.setRole('consulta'); sale = spend = null; await enter(d); toast('Copia abierta. Este aparato quedó como solo consulta; se cambia en Ajustes.')
+    await Store.setRole('consulta'); await Store.keepWork('', null); sale = spend = null; if (d.link) d.link = { url: d.link.url, rev: d.link.rev, base: d.link.base, key: '', off: true }
+    // La copia trae la conexión vieja con el Drive: se guarda apagada, para que no mande ni emita nada sin una nueva autorización.
+    await enter(d); if (link) await alone(() => keep(data, link)); toast('Copia abierta. Este aparato quedó como solo consulta; se cambia en Ajustes.')
   },
   review: () => { if (readOnly) throw Error('Este aparato es solo de consulta.'); if (sale.codes.trim()) acts.codes(); draft(); sale.step = 'review'; render(); scrollTo(0, 0) },
   collect: async (f, v) => {
@@ -857,20 +923,26 @@ const forms = {
     await commit('Gemini conectado', n => { n.settings.gemini = { key, model } }); render(); toast('Gemini conectado. Está en Anotar.')
   },
   drive: async (f, v) => {
-    const url = v.url.trim(), key = link?.key
-    if (!key) throw Error('Primero copiá el código con el botón de arriba.')
-    const { folders } = await Drive.ping(url, key), there = await Drive.pull({ url, key }, { rev: 0 })
+    const url = v.url.trim(), once = link?.setup
+    if (!once) throw Error('Primero copiá el código con el botón de arriba.')
+    const { folders } = await Drive.ping(url, once).catch(e => { if (!e.denied) throw e; return Drive.ping(url, link.key) }), key = link.key
+    await Drive.enroll(url, once, key, NAME)
+    const there = await Drive.pull({ url, key }, { rev: 0 })
     if (there.rev && !link.rev) throw Error('En el Drive ya hay datos de la app. Para sumar este aparato, bloqueá la app y usá el enlace del otro.')
     // Si en el Drive no hay nada, se sube todo de nuevo desde acá.
-    await alone(() => keep(data, there.rev ? { ...link, url, off: false } : { url, key, rev: 0 }))
+    await alone(() => keep(data, there.rev ? { ...link, url, off: false, setup: '' } : { url, key, rev: 0 }))
     await Store.setRole('emite'); readOnly = false
     await sync(); render(); toast(`Conectado con ${folders.join(' y ')}.`); background()
   },
   join: async (f, v) => {
-    const to = Drive.unlink(v.link), got = await Drive.pull(to, { rev: 0 })
+    const { url, key: once } = Drive.unlink(v.link), to = joining?.once === once ? joining.to : { url, key: Drive.newKey() }
+    // Si algo falla después (la clave mal escrita, la señal), el segundo intento usa el mismo permiso.
+    joining = { once, to }
+    await Drive.enroll(url, once, to.key, NAME)
+    const got = await Drive.pull(to, { rev: 0 })
     if (!got.rev) throw Error('En el Drive todavía no hay datos de la app. Conectá primero el aparato que ya usás.')
     const d = await Store.adopt(got.box, v.pass, x => ({ ...x, link: { ...to, rev: got.rev, base: x } }))
-    await Store.setRole('emite'); sale = spend = null; invite = ''; await enter(d); toast('Listo: este aparato quedó conectado.')
+    await Store.setRole('emite'); await Store.keepWork('', null); sale = spend = null; invite = ''; joining = null; await enter(d); toast('Listo: este aparato quedó conectado.')
   },
   settings: async (f, v) => {
     Core.parseList(v.products); if (!Core.parseList(v.catalog).length) throw Error('La lista de servicios está vacía.')
@@ -905,6 +977,7 @@ const changes = {
     try { i.ut = e.value = unit(Core.priceOf(e.value, i.tiers)) } catch { return }
     e.closest('.item').querySelectorAll('[data-act=tier]').forEach(b => b.setAttribute('aria-pressed', unit(i.tiers[b.dataset.k]) === i.ut)); totals()
   },
+  unpaid: e => { sale.unpaid = e.checked },
   month: e => { if (e.value) { month = e.value; render() } },
   file: async e => {
     const f = e.files[0]
@@ -944,7 +1017,7 @@ document.addEventListener('focusout', e => {
   if (box.id !== 'heard' || ear) return
   setTimeout(() => {
     const r = box.isConnected && !ear && document.activeElement !== box && box.value.trim() && understand(box.value.trim())
-    if (r && (r.items.length || r.name || r.method)) once(async () => voiceApply())
+    if (r && (r.items.length || r.name || r.method || r.unpaid)) once(async () => voiceApply())
   }, 400)
 })
 document.addEventListener('focusin', e => { if (e.target.id === 'product') showProducts(); else if ($('product-list') && !e.target.closest('#product-list')) $('product-list').hidden = true })
