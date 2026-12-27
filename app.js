@@ -354,7 +354,7 @@ async function record() {
 /* ---------- Boleta ---------- */
 const newSale = () => ({ id: uid(), step: 'edit', a: area === 'DJ' ? 'DJ' : 'Friseur', name: '', addr: '', d: today(), method: 'Bar', items: [], codes: '' })
 // Un archivo creado antes de los combos los recibe solo, hasta que se guarden los Ajustes.
-const catalogText = () => (data.settings.combos ? '' : Core.COMBOS + '\n') + data.settings.catalog
+const catalogText = () => (data.settings.combos ? '' : Core.COMBOS + '\n') + data.settings.catalog.replace(/^(kur ; Haarkur \(Packung\) ; ;) 10 a 15$/m, '$1 10 / 15 / 20')
 const CHIP = { combo1: 'Mujer 1 corto', combo2: 'Mujer 2 melena', combo3: 'Mujer 3 largo', combo4: 'Mujer 4 extra largo', 'w+hs+st': 'Combo hombre' }
 const catalog = () => Core.parseList(catalogText())
 const products = () => Core.parseList(data.settings.products || '')
@@ -383,7 +383,7 @@ let ear = null, deaf = false
 const understand = text => Voice.parse(text, catalog(), offers(), [...new Set(data.entries.filter(r => r.kind === 'sale').map(r => r.name))], sale.a)
 function voicePreview() {
   const text = $('heard').value.trim(), r = understand(text)
-  $('understood').innerHTML = !text ? '' : [r.name && `Cliente: ${r.name}`, ...r.items.map(i => `${Core.qtyText(i.q)} × ${i.t}: ${i.u == null ? 'falta el precio' : euro(i.u)}`), r.method && `Pago: ${r.method}`].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('') + (r.unknown.length ? `<p class="bad">No entendí: ${esc(r.unknown.join(', '))}</p>` : '')
+  $('understood').innerHTML = !text ? '' : [r.name && `Cliente: ${r.name}`, ...r.items.map(i => `${Core.qtyText(i.q)} × ${i.t}: ${i.u != null ? euro(i.u) : i.tiers?.length ? `elegí ${i.tiers.map(unit).join(', ').replace(/, (?=[^,]*$)/, ' o ')} €` : 'falta el precio'}`), r.method && `Pago: ${r.method}`].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('') + (r.unknown.length ? `<p class="bad">No entendí: ${esc(r.unknown.join(', '))}</p>` : '')
 }
 function voiceState(on) {
   $('mic').textContent = on ? 'Escuchando… tocá para terminar' : '🎤 Dictar'; $('mic').setAttribute('aria-pressed', on)
@@ -399,8 +399,9 @@ function voiceApply() {
   sale.a = r.area; if (r.name) { sale.name = r.name; knownAddress() }
   if (r.method) sale.method = r.method
   r.items.forEach(addItem); render()
+  document.querySelectorAll('.item')[sale.items.findIndex(i => !i.ut)]?.scrollIntoView({ block: 'center' })
   const miss = r.items.filter(i => i.u == null).map(i => i.t)
-  toast([r.unknown.length && `No entendí: ${r.unknown.join(', ')}.`, miss.length && `Falta el precio de ${miss.join(', ')}.`].filter(Boolean).join(' ') || 'Listo. Revisá antes de anotar.')
+  toast([r.unknown.length && `No entendí: ${r.unknown.join(', ')}.`, miss.length && `Elegí el precio de ${miss.join(', ')}.`].filter(Boolean).join(' ') || 'Listo. Revisá antes de anotar.')
 }
 function listen() {
   if (ear) return ear.stop()
@@ -443,7 +444,7 @@ function saleView() {
     <button class="main wide">Revisar y anotar</button></form><p></p>
     ${readOnly ? '' : `<button class="wide" data-act="draft-save">Guardar como borrador</button>`}${drafts().some(x => x.id === sale.id) ? '<p></p><button class="danger wide" data-act="draft-drop">Borrar este borrador</button>' : ''}`
 }
-const itemRow = (i, n) => `<div class="item"><label class="desc">Descripción<input data-n="${n}" data-f="t" maxlength="60" value="${esc(i.t)}"></label><label>Cant.<input data-n="${n}" data-f="qt" inputmode="decimal" value="${esc(i.qt)}"></label><label>Precio €<input data-n="${n}" data-f="ut"${i.tiers?.length ? ' data-change="tier"' : ''} inputmode="decimal" value="${esc(i.ut)}"></label><label class="check"><input type="checkbox" data-n="${n}" data-f="k"${i.k ? ' checked' : ''}> Producto</label><button type="button" data-act="remove" data-i="${n}" aria-label="Quitar ${esc(i.t || 'renglón')}">✕</button>${i.tiers?.length ? `<div class="tiers">${i.tiers.map((u, k) => `<button type="button" data-act="tier" data-i="${n}" data-k="${k}" aria-pressed="${i.ut === unit(u)}"><small>${k + 1}</small> ${unit(u)} €</button>`).join('')}</div>` : i.hint ? `<small>Precio: ${esc(i.hint)}</small>` : ''}${i.known ? '' : '<small class="bad">Código que no conozco. Sale tal como está escrito.</small>'}</div>`
+const itemRow = (i, n) => `<div class="item"><label class="desc">Descripción<input data-n="${n}" data-f="t" maxlength="60" value="${esc(i.t)}"></label><label>Cant.<input data-n="${n}" data-f="qt" inputmode="decimal" value="${esc(i.qt)}"></label><label>Precio €<input data-n="${n}" data-f="ut"${i.tiers?.length ? ' data-change="tier"' : ''} inputmode="decimal" value="${esc(i.ut)}"></label><label class="check"><input type="checkbox" data-n="${n}" data-f="k"${i.k ? ' checked' : ''}> Producto</label><button type="button" data-act="remove" data-i="${n}" aria-label="Quitar ${esc(i.t || 'renglón')}">✕</button>${i.tiers?.length ? `<div class="tiers">${i.tiers.map((u, k) => `<button type="button" data-act="tier" data-i="${n}" data-k="${k}" aria-pressed="${i.ut === unit(u)}">${i.tiers.length > 3 ? `<small>${k + 1}</small> ` : ''}${unit(u)} €</button>`).join('')}</div>` : i.hint ? `<small>Precio: ${esc(i.hint)}</small>` : ''}${i.known ? '' : '<small class="bad">Código que no conozco. Sale tal como está escrito.</small>'}</div>`
 function formTotal(form) {
   let c = 0
   for (const i of form.items) try { c += Core.lineTotal({ q: Core.quantity(i.qt), u: Core.priceOf(i.ut, i.tiers) }) } catch {}
@@ -605,13 +606,13 @@ function settingsView() {
     <details><summary>Servicios y precios</summary><p class="soft">Un servicio por línea: código ; nombre ; precio ; ayuda. Sin precio, la app lo pregunta. Si en la ayuda ponés 40 / 45 / 50 / 60, se eligen con 1, 2, 3 y 4.</p><textarea name="catalog" rows="15" spellcheck="false">${esc(catalogText())}</textarea></details>
     <details><summary>Productos</summary><p class="soft">Un producto por línea: código ; nombre ; precio.</p><textarea name="products" rows="8" spellcheck="false">${esc(s.products)}</textarea></details>
     <label>Objetivo anual €<input name="target" inputmode="decimal" value="${Core.plain(s.target)}"></label><button class="main wide">Guardar ajustes</button></form>
-    <details><summary>Traer boletas de la planilla</summary><form data-form="import"><p class="soft">Elegí el archivo, o copiá las filas de la hoja Friseur o DJ y pegalas acá. Las repetidas se saltean.</p><label>Archivo<input type="file" name="file" accept=".tsv,.txt,text/plain,text/tab-separated-values"></label><label>O pegá las filas<textarea name="text" rows="5"></textarea></label><button class="wide">Traer boletas</button></form></details>
+    <details><summary>Traer boletas y productos de la planilla</summary><form data-form="import"><p class="soft">Elegí el archivo, o copiá las filas de la hoja Friseur, DJ o Configuracion y pegalas acá. Las repetidas se saltean.</p><label>Archivo<input type="file" name="file" accept=".tsv,.txt,text/plain,text/tab-separated-values"></label><label>O pegá las filas<textarea name="text" rows="5"></textarea></label><button class="wide">Traer de la planilla</button></form></details>
     ${driveBox()}
     ${readOnly ? '' : geminiBox(s.gemini)}
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     ${linked() ? '' : `<div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>`}
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.16</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.17</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -798,10 +799,12 @@ const forms = {
   import: async (f, v) => {
     const text = v.file?.size ? await v.file.text() : v.text
     if (!text.trim()) throw Error('Elegí el archivo o pegá las filas.')
-    const res = Core.importSheet(structuredClone(data), text, catalog(), isTest(), uid)
+    const res = Core.importSheet(structuredClone(data), text, catalog(), isTest(), uid), goods = Core.importProducts(data.settings.products || '', text)
+    if (goods.n) await commit(`${goods.n} productos de la planilla`, n => { n.settings.products = goods.text })
+    if (goods.n && !res.added) { render(); return toast(`${goods.n} productos cargados con su precio.`) }
     if (!res.added) throw Error(res.repeated ? 'Esas boletas ya estaban cargadas.' : 'No encontré boletas en ese texto. ' + res.bad.slice(0, 3).join(' · '))
     await commit(`Planilla: ${res.added} boletas`, n => Core.importSheet(n, text, catalog(), isTest(), uid))
-    go('home'); toast(`${res.added} boletas cargadas.${res.repeated ? ` ${res.repeated} ya estaban.` : ''}${res.bad.length ? ' No pude leer: ' + res.bad.join(' · ') : ''}`)
+    go('home'); toast(`${res.added} boletas cargadas.${goods.n ? ` ${goods.n} productos con precio.` : ''}${res.repeated ? ` ${res.repeated} ya estaban.` : ''}${res.bad.length ? ' No pude leer: ' + res.bad.join(' · ') : ''}`)
   },
   // Sin esperar la respuesta acá: mientras Gemini piensa, el resto de la app sigue andando.
   chat: async (f, v) => { const t = v.text.trim(); if (t && !asking) tell([{ text: t.slice(0, 2000) }], t).catch(e => toast(e.message)) },

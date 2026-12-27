@@ -145,3 +145,7 @@ test('combos de dama: palabras, dictado y lo que no se adivina', () => {
   eq.deepEqual(['combo de mujer', 'combo mujer melena', 'combo 2'].map(t => p(t)[0][1]), [4000, 4500, 4500])
   for (const t of ['combo 2 hombre', 'combo 5 dama', 'combo', 'combo niño', 'combo hombre mujer', 'combo 1 2 dama']) eq.equal(p(t)[0][2], false, t)
 })
+test('productos: suma los de la planilla sin perder los propios', () => {
+  const r = C.importProducts('A1 ; Mío ; 5\nRMW ; Viejo ; 1', 'PRODUKT\tRMW\tREPAIR-ME.WASH\t39,00\nProducto\tPrecio\t\t\t\t\t\tProduktcode\nANGEL WASH\t32,00 €\t\t\t\t\t\tAW\nFR-2026-0001\tX\tfb\t60\t\t\t60\t01.01.2026')
+  eq.equal(r.n, 2); eq.deepEqual(C.parseList(r.text).map(p => [p.code, p.name, p.u]), [['a1', 'Mío', 500], ['rmw', 'REPAIR-ME.WASH', 3900], ['aw', 'ANGEL WASH', 3200]])
+})

@@ -84,6 +84,10 @@ const step = m => console.log('ok  ' + m)
   while (await p.locator('[data-act=remove]').count()) await p.click('[data-act=remove] >> nth=0')
   await p.click('#mic'); await p.evaluate(() => { ear1.onerror({ error: 'service-not-allowed' }); ear1.onend() }); await text(p, 'no me deja escuchar'); await p.fill('[data-s=name]', ''); step('voz: teclado, micrófono del navegador y permiso negado')
 
+  await p.evaluate(() => { deaf = true }); await p.click('#mic'); await p.fill('#heard', 'Cliente, Elena Muster, servicio combo 2, kur, producto, testprodukt y efectivo'); await text(p, 'elegí 10, 15 o 20 €'); await p.evaluate(() => document.activeElement.blur()); await text(p, 'Elegí el precio de Haarkur'); await shot(p, '0-kur')
+  eq.deepEqual((await p.locator('.tiers button').allTextContents()).map(t => t.trim()), ['10 €', '15 €', '20 €']); await p.click('.tiers button >> nth=1'); eq.match(await p.textContent('#sum'), /^70,00/); while (await p.locator('[data-act=remove]').count()) await p.click('[data-act=remove] >> nth=0'); await p.fill('[data-s=name]', ''); step('Kur dictada: se elige 10, 15 o 20')
+  await tab(p, 'Ajustes'); await p.click('summary:has-text("Traer boletas y productos")'); await p.fill('[data-form=import] [name=text]', 'PRODUKT\tNEU\tNEUES.WASH\t39,00\nPRODUKT\tTP\tTestprodukt 200ML\t10,00'); await p.click('button:has-text("Traer de la planilla")'); await text(p, '2 productos cargados'); await p.click('summary:has-text("Productos")'); eq.match(await p.inputValue('[name=products]'), /Haarspray extra[^]*NEU ; NEUES\.WASH ; 39,00/); step('productos de la planilla con su precio')
+
   const receipt = Buffer.from('%PDF-1.4 ficticio')
   const expense = async n => {
     await tab(p, 'Gasto'); await p.click('[data-act=spend-area][data-v=Friseur]'); await p.setInputFiles('[type=file]', { name: n, mimeType: 'application/pdf', buffer: receipt }); await text(p, 'Listo:')
@@ -141,7 +145,7 @@ const step = m => console.log('ok  ' + m)
   await w.click('.list button:has-text("Lieferant")'); eq.deepEqual(fs.readFileSync(await save(w, () => w.click('text=Ver comprobante'))), receipt)
   await tab(w, 'Anotar'); await w.fill('[data-s=name]', 'x'); await w.click('text=Revisar y anotar'); await text(w, 'solo de consulta'); step('copia restaurada en otro aparato, que queda como consulta')
 
-  await tab(w, 'Inicio'); await tab(p, 'Ajustes'); await p.click('summary:has-text("Traer boletas")'); await p.fill('[name=text]', 'FR-2026-0900\tMuster\tfb+kur\t60.00 €\tShampoo\t30,00 €\t90.00 €\t05.12.2026\t05.12.2026\t\t\tTRUE\tFALSE'); await p.click('button:has-text("Traer boletas")'); await text(p, '1 boletas cargadas'); step('traer de la planilla')
+  await tab(w, 'Inicio'); await tab(p, 'Ajustes'); await p.click('summary:has-text("Traer boletas")'); await p.fill('[name=text]', 'FR-2026-0900\tMuster\tfb+kur\t60.00 €\tShampoo\t30,00 €\t90.00 €\t05.12.2026\t05.12.2026\t\t\tTRUE\tFALSE'); await p.click('button:has-text("Traer de la planilla")'); await text(p, '1 boletas cargadas'); step('traer de la planilla')
   await tab(p, 'Ajustes'); await p.check('[data-form=live] input'); await p.click('button:has-text("Pasar a boletas definitivas")'); await text(p, 'número definitivo'); await issue(p, 'Echt'); await text(p, 'FR-' + new Date().getFullYear() + '-0166 anotada')
   await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await shot(p, '8-definitivo'); step('definitivas: empiezan en 0166 y no cuentan las pruebas')
 
@@ -194,9 +198,9 @@ const step = m => console.log('ok  ' + m)
   await tab(p, 'Libros'); await p.click('[data-act=book-tab][data-v=Libro]'); await save(p, () => p.click('[data-act=month-bills]')); await now(p); eq.equal(fr().length, a1.length + 1); eq.ok(fr().includes(`FR-${year}-0170.pdf`))
   await m.reload(); await m.fill('[name=pass]', PASS); await m.click('text=Entrar'); await cloud(m); await tab(m, 'Libros'); await m.click('[data-act=book-tab][data-v=Libro]'); await save(m, () => m.click('[data-act=month-bills]')); await now(m); eq.equal(fr().length, a1.length + 1); step('cada boleta llega al Drive una sola vez, la haga quien la haga')
 
-  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.16.html'))) {
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.17.html'))) {
     const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
-    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.16.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.17.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'anotada en el libro'); await s.click('.list button:has-text("Datei")'); await save(s, () => s.click('[data-act=pdf]')); await shot(s, '9-computadora'); step('archivo único en la computadora')
   }
   eq.deepEqual(errors, []); step('sin errores en la consola')
   await browser.close(); server.close()

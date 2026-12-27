@@ -28,3 +28,9 @@ test('voz: eventos', () => {
   eq.equal(r.area, 'DJ'); eq.equal(r.name, 'Club Muster'); eq.equal(r.method, 'Überweisung'); eq.deepEqual(r.items.map(i => [i.t, i.u]), [['DJ latino en Musterstadt', 30000]])
   eq.deepEqual(say('Clase de baile 2 horas por 120', 'DJ').items.map(i => [i.t, i.u]), [['Clase de baile 2 horas', 12000]])
 })
+test('Kur dicha de cualquier manera, y un número perdido no cambia otro precio', () => {
+  const P = C.parseList('RMW ; REPAIR-ME.WASH ; 39,00\nRMR ; REPAIR-ME.RINSE ; 39,00'), go = t => V.parse(t, C.parseList(C.CATALOG), P)
+  const r = go('Cliente, Elena Muster, servicio combo 2, kur,  producto, Repair me Wash y efectivo'); eq.deepEqual(r.items.map(i => i.u), [4500, null, 3900]); eq.deepEqual(r.items[1].tiers, [1000, 1500, 2000]); eq.equal(r.method, 'Bar')
+  for (const w of ['kur', 'cuba', 'pacum', 'pakung', 'packung', 'máscara', 'mascarilla']) { const x = go(w + ' 15'); eq.equal(x.items[0]?.t, 'Haarkur (Packung)', w); eq.equal(x.items[0].u, 1500) }
+  const y = go('combo 1 mujer, blabla 15'); eq.equal(y.items[0].u, 4000); eq.deepEqual(y.unknown, ['blabla 15']); eq.equal(go('combo 1 mujer, blabla 15 euros').items[0].u, 4000)
+})
