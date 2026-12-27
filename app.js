@@ -7,7 +7,7 @@ const uid = () => crypto.randomUUID()
 const fresh = () => ({ entries: [], drafts: [], events: [], settings: { live: false, start: {}, catalog: Core.CATALOG, combos: true, products: '', target: Core.TARGET, sender: { Friseur: {}, DJ: {} }, cash: { Friseur: 0, DJ: 0 }, lastBackup: '' } })
 
 let data, area = 'Friseur', tab = 'home', month = today().slice(0, 7), readOnly = false, busy = false
-let pack = null, sale = null, spend = null, supplier = null, book = 'Caja', move = 'Einlage', timer
+let pack = null, sale = null, spend = null, supplier = null, book = 'Libro', move = 'Einlage', timer
 
 // DJ es la clave interna de la serie DAL; en pantalla se llama Eventos (incluye las clases de baile).
 const LABEL = { DJ: 'Eventos' }, label = a => LABEL[a] || a
@@ -76,7 +76,7 @@ async function enter(d) {
 }
 
 /* ---------- Pantallas ---------- */
-const TABS = { home: 'Inicio', sale: 'Boleta', spend: 'Gasto', books: 'Libros', settings: 'Ajustes' }
+const TABS = { home: 'Inicio', sale: 'Anotar', spend: 'Gasto', books: 'Libros', settings: 'Ajustes' }
 function go(t) { tab = t; render(); scrollTo(0, 0) }
 function render() {
   $('banner').textContent = readOnly ? 'Solo consulta · las boletas se hacen en el teléfono' : isTest() ? 'Modo prueba · las boletas salen como ENTWURF' : ''
@@ -110,7 +110,7 @@ function home() {
 
 function draftList() {
   const list = drafts()
-  return list.length ? `<h2>Borradores sin número</h2><p class="soft">Todavía no son boletas ni cuentan en la caja. Tocá uno para emitirlo con internet.</p><div class="list">${list.map(x => `<button data-act="draft-open" data-id="${x.id}"><span>${esc(x.name || 'Sin nombre')}<small>${label(x.a)} · ${de(x.d)}</small></span><b>${euro(formTotal(x))}</b></button>`).join('')}</div>` : ''
+  return list.length ? `<h2>Borradores sin número</h2><p class="soft">Todavía no están en el libro ni cuentan en la caja. Tocá uno para anotarlo con internet.</p><div class="list">${list.map(x => `<button data-act="draft-open" data-id="${x.id}"><span>${esc(x.name || 'Sin nombre')}<small>${label(x.a)} · ${de(x.d)}</small></span><b>${euro(formTotal(x))}</b></button>`).join('')}</div>` : ''
 }
 
 /* ---------- Boleta ---------- */
@@ -148,10 +148,10 @@ function voicePreview() {
   $('understood').innerHTML = !text ? '' : [r.name && `Cliente: ${r.name}`, ...r.items.map(i => `${Core.qtyText(i.q)} × ${i.t}: ${i.u == null ? 'falta el precio' : euro(i.u)}`), r.method && `Pago: ${r.method}`].filter(Boolean).map(x => `<p>${esc(x)}</p>`).join('') + (r.unknown.length ? `<p class="bad">No entendí: ${esc(r.unknown.join(', '))}</p>` : '')
 }
 function voiceState(on) {
-  $('mic').textContent = on ? 'Escuchando… tocá para terminar' : '🎤 Dictar la boleta'; $('mic').setAttribute('aria-pressed', on)
+  $('mic').textContent = on ? 'Escuchando… tocá para terminar' : '🎤 Dictar'; $('mic').setAttribute('aria-pressed', on)
 }
 function voiceKeyboard(why) {
-  $('voice').hidden = false; $('voice-help').textContent = `${why}Tocá el micrófono del teclado y hablá. Después tocá "Poner en la boleta".`; $('heard').focus()
+  $('voice').hidden = false; $('voice-help').textContent = `${why}Tocá el micrófono del teclado y hablá. Después tocá "Poner".`; $('heard').focus()
 }
 function voiceApply() {
   const text = $('heard').value.trim()
@@ -162,7 +162,7 @@ function voiceApply() {
   if (r.method) sale.method = r.method
   r.items.forEach(addItem); render()
   const miss = r.items.filter(i => i.u == null).map(i => i.t)
-  toast([r.unknown.length && `No entendí: ${r.unknown.join(', ')}.`, miss.length && `Falta el precio de ${miss.join(', ')}.`].filter(Boolean).join(' ') || 'Listo. Revisá antes de emitir.')
+  toast([r.unknown.length && `No entendí: ${r.unknown.join(', ')}.`, miss.length && `Falta el precio de ${miss.join(', ')}.`].filter(Boolean).join(' ') || 'Listo. Revisá antes de anotar.')
 }
 function listen() {
   if (ear) return ear.stop()
@@ -187,9 +187,9 @@ function saleView() {
   if (!sale) sale = newSale()
   if (sale.step === 'review') return reviewView()
   const names = [...new Map(data.entries.filter(r => r.kind === 'sale' && r.a === sale.a).map(r => [r.name.toLowerCase(), r.name])).values()]
-  return `<h1>Nueva boleta</h1>${seg('sale-area', sale.a, ['Friseur', 'DJ'])}
-    <button type="button" id="mic" class="wide mic" data-act="voice" aria-pressed="false">🎤 Dictar la boleta</button>
-    <div id="voice" class="box" hidden>${canListen() ? seg('voice-lang', localStorage.getItem('voz') || 'Español', ['Español', 'Deutsch']) : ''}<p id="voice-help" class="soft"></p><textarea id="heard" aria-label="Lo que dijiste" rows="2"></textarea><div id="understood"></div><button type="button" class="main wide" data-act="voice-apply">Poner en la boleta</button></div>
+  return `<h1>Anotar</h1>${seg('sale-area', sale.a, ['Friseur', 'DJ'])}
+    <button type="button" id="mic" class="wide mic" data-act="voice" aria-pressed="false">🎤 Dictar</button>
+    <div id="voice" class="box" hidden>${canListen() ? seg('voice-lang', localStorage.getItem('voz') || 'Español', ['Español', 'Deutsch']) : ''}<p id="voice-help" class="soft"></p><textarea id="heard" aria-label="Lo que dijiste" rows="2"></textarea><div id="understood"></div><button type="button" class="main wide" data-act="voice-apply">Poner</button></div>
     <form data-form="review" autocomplete="off">
     <label>Cliente<input data-s="name" value="${esc(sale.name)}" list="clients" maxlength="80"></label><datalist id="clients">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     ${sale.a === 'DJ' ? `<label>Dirección del cliente<textarea data-s="addr" maxlength="200">${esc(sale.addr)}</textarea></label>` : `<details${sale.addr ? ' open' : ''}><summary>Agregar dirección</summary><textarea data-s="addr" aria-label="Dirección del cliente" maxlength="200">${esc(sale.addr)}</textarea></details>`}
@@ -201,7 +201,7 @@ function saleView() {
     <button type="button" class="wide" data-act="blank">Agregar otro renglón</button>
     <div class="total"><span>Total</span><span id="sum" class="num"></span></div>
     ${seg('method', sale.method, ['Bar', 'Überweisung'])}
-    <button class="main wide">Revisar boleta</button></form><p></p>
+    <button class="main wide">Revisar y anotar</button></form><p></p>
     ${readOnly ? '' : `<button class="wide" data-act="draft-save">Guardar como borrador</button>`}${drafts().some(x => x.id === sale.id) ? '<p></p><button class="danger wide" data-act="draft-drop">Borrar este borrador</button>' : ''}`
 }
 const itemRow = (i, n) => `<div class="item"><label class="desc">Descripción<input data-n="${n}" data-f="t" maxlength="60" value="${esc(i.t)}"></label><label>Cant.<input data-n="${n}" data-f="qt" inputmode="decimal" value="${esc(i.qt)}"></label><label>Precio €<input data-n="${n}" data-f="ut"${i.tiers?.length ? ' data-change="tier"' : ''} inputmode="decimal" value="${esc(i.ut)}"></label><label class="check"><input type="checkbox" data-n="${n}" data-f="k"${i.k ? ' checked' : ''}> Producto</label><button type="button" data-act="remove" data-i="${n}" aria-label="Quitar ${esc(i.t || 'renglón')}">✕</button>${i.tiers?.length ? `<div class="tiers">${i.tiers.map((u, k) => `<button type="button" data-act="tier" data-i="${n}" data-k="${k}" aria-pressed="${i.ut === unit(u)}"><small>${k + 1}</small> ${unit(u)} €</button>`).join('')}</div>` : i.hint ? `<small>Precio: ${esc(i.hint)}</small>` : ''}${i.known ? '' : '<small class="bad">Código que no conozco. Sale tal como está escrito.</small>'}</div>`
@@ -244,7 +244,7 @@ function reviewView() {
     ${dup.length ? `<div class="note">Ya hay una boleta igual (${esc(dup[0].nr)}): mismo cliente, fecha e importe.</div>` : ''}
     ${r.a === 'Friseur' && total(r) > 25000 && !r.addr ? '<div class="note">Pasa los 250 €. Normalmente hace falta la dirección del cliente.</div>' : ''}
     <p class="soft">${!navigator.onLine ? 'Sin internet no se asigna número: queda como borrador y no cuenta como cobrada.' : `${r.method === 'Bar' ? `Queda cobrada en efectivo el ${de(r.d)}.` : 'Queda por cobrar hasta que entre la transferencia.'} Número: ${esc(Core.nextNumber(data, r.a, r.issued.slice(0, 4), r.test))}`}</p>
-    <button class="main wide" data-act="issue">${navigator.onLine ? 'Emitir boleta' : 'Guardar como borrador'}</button><p></p><button class="wide" data-act="edit">Corregir</button>`
+    <button class="main wide" data-act="issue">${navigator.onLine ? 'Anotar en el libro' : 'Guardar como borrador'}</button><p></p><button class="wide" data-act="edit">Corregir</button>`
 }
 
 // Lo que no es una boleta hecha acá se anula sin Stornorechnung.
@@ -258,7 +258,7 @@ function detail(id) {
   $('view').innerHTML = `<button data-tab="${tab}">Volver</button><h1>${isMove ? 'Movimiento' : out ? 'Gasto' : r.stornoOf ? 'Anulación' : 'Boleta'}</h1>${paper(r)}
     ${r.canceledBy ? `<div class="note">Anulada con ${esc(r.canceledBy)}.</div>` : ''}${r.stornoOf ? `<div class="note">Anula la boleta ${esc(r.stornoOf)}.</div>` : ''}
     ${isMove ? '' : `<p>${r.pay.map(p => `${out ? 'Pagado' : p.c < 0 ? 'Devuelto' : 'Cobrado'} el ${de(p.d)}: ${euro(Math.abs(p.c))}`).join('<br>') || (r.canceledBy || r.stornoOf ? 'Sin movimiento de dinero.' : out ? 'Todavía no se pagó.' : 'Sin cobros.')}</p>
-      ${out ? '' : r.imported ? '<p class="soft">Viene de tu planilla. El PDF original está en Drive.</p>' : `<button class="main wide" data-act="pdf" data-id="${id}">PDF de la boleta</button>`}
+      ${out ? '' : r.imported ? '<p class="soft">Viene de tu planilla. El PDF original está en Drive.</p>' : `<button class="main wide" data-act="pdf" data-id="${id}">Hacer la boleta</button>`}
       ${left(r) > 0 && !readOnly ? `<h2>${out ? 'Pago' : 'Cobro'}</h2><form data-form="collect" data-id="${id}" data-pay="${uid()}"><div class="row"><label class="grow">${out ? 'Pagado' : 'Entró'} el<input type="date" name="d" required min="${r.d}" max="${today()}" value="${today()}"></label><label class="grow">Importe €<input name="c" inputmode="decimal" required value="${Core.plain(left(r))}"></label></div><button class="wide">Marcar como ${out ? 'pagado' : 'cobrada'}</button></form>` : ''}
       ${sales.length && !out && !r.imported ? `<h2>Imprimir dos en una hoja</h2><div class="row"><select class="grow" id="pair" aria-label="Segunda boleta">${sales.map(s => `<option value="${s.id}">${esc(s.nr)} · ${esc(s.name)}</option>`).join('')}</select><button data-act="sheet" data-id="${id}">Hoja doble</button></div>` : ''}`}
     ${r.file ? `<button class="wide" data-act="receipt" data-id="${id}">Ver comprobante</button>` : out ? '<p class="bad">Falta el comprobante.</p>' : ''}
@@ -293,10 +293,19 @@ function suppliersView() {
 /* ---------- Libros ---------- */
 function booksView() {
   // Lo privado no lleva caja: solo diario y cierre.
-  const own = area === 'Privado', b = own && book === 'Caja' ? 'Diario' : book
-  return `<h1>Libros</h1>${seg('area', area, ['Friseur', 'DJ', 'Privado'])}${seg('book-tab', b, own ? ['Diario', 'Cierre'] : ['Caja', 'Diario', 'Cierre'])}${monthInput()}` + { Caja: cashView, Diario: journalView, Cierre: closeView }[b](area)
+  const own = area === 'Privado', b = own && ['Libro', 'Caja'].includes(book) ? 'Diario' : book
+  return `<h1>Libros</h1>${seg('area', area, ['Friseur', 'DJ', 'Privado'])}${seg('book-tab', b, own ? ['Diario', 'Cierre'] : ['Libro', 'Caja', 'Diario', 'Cierre'])}${monthInput()}` + { Libro: ledgerView, Caja: cashView, Diario: journalView, Cierre: closeView }[b](area)
 }
 const line = (f, n, small) => `<button data-act="detail" data-id="${f.r.id}"><span>${esc(f.r.name)}<small>${de(f.d)} · ${esc(f.r.nr || f.r.items[0].t)}${small}</small></span><b class="${n < 0 ? 'bad' : 'ok'}">${n < 0 ? '−' : '+'}${euro(Math.abs(n))}</b></button>`
+// El libro es la fuente: cada línea guarda qué se hizo y cuánto, y de ahí sale la boleta cuando haga falta.
+const ledger = a => rows().filter(r => r.a === a && r.kind === 'sale' && r.d.startsWith(month)).sort((x, y) => y.d.localeCompare(x.d) || y.nr.localeCompare(x.nr))
+function ledgerView(a) {
+  const list = ledger(a), own = list.filter(r => !r.imported), owes = r => r.stornoOf ? 'anulación' : r.canceledBy ? 'anulada' : left(r) ? 'falta cobrar' : r.method === 'Bar' ? 'Bar' : 'Überweisung'
+  return `<div class="total"><span>${list.length} ${list.length === 1 ? 'línea' : 'líneas'}</span><span class="num">${euro(Core.sum(list.map(total)))}</span></div>
+    ${readOnly ? '' : '<button class="main wide" data-tab="sale">Anotar</button><p></p>'}
+    ${list.length ? `<div class="list">${list.map(r => `<button data-act="detail" data-id="${r.id}"><span>${esc(r.name)}<small>${de(r.d)} · ${esc(r.nr)} · ${owes(r)}</small><small>${esc(r.items.map(i => (i.q === 100 ? '' : Core.qtyText(i.q) + ' ') + i.t).join(' + '))}</small></span><b>${euro(total(r))}</b></button>`).join('')}</div><p class="soft">Tocá una línea para hacer su boleta, cobrarla o anularla.</p>` : '<p class="soft">No hay nada anotado este mes.</p>'}
+    ${own.length ? `<button class="wide" data-act="month-bills">Hacer ${own.length === 1 ? 'la boleta' : `las ${own.length} boletas`} del mes</button>` : ''}`
+}
 function cashView(a) {
   const c = Core.closing(rows(), a, month, data.settings.cash[a] || 0), counts = (data.counts || []).filter(x => x.a === a && !!x.test === isTest() && x.d.startsWith(month))
   return `<div class="box nums"><div><small>Empieza</small><b>${euro(c.opening)}</b></div><div><small>Entró</small><b>${euro(Core.sum(c.kasse.map(f => Math.max(0, f.n))))}</b></div><div><small>Salió</small><b>${euro(Core.sum(c.kasse.map(f => Math.max(0, -f.n))))}</b></div></div>
@@ -344,7 +353,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     <div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.8</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.9</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -368,12 +377,12 @@ const acts = {
   edit: () => { sale.step = 'edit'; render() },
   issue: async () => {
     const d = draft()
-    if (!await online()) return keepDraft('Sin internet: quedó como borrador, sin número. Emitila cuando vuelva la señal.')
+    if (!await online()) return keepDraft('Sin internet: quedó como borrador, sin número. Anotala cuando vuelva la señal.')
     const r = await commit(x => `Boleta ${x.nr} · ${euro(total(x))}`, n => Core.issue(n, d))
-    sale = null; area = r.a; month = r.d.slice(0, 7); go('home')
+    sale = null; area = r.a; month = r.d.slice(0, 7); book = 'Libro'; go('books')
     // En efectivo no se muestra nada. Una transferencia sí: hace falta la boleta para que el cliente pague.
     if (r.method !== 'Bar') detail(r.id)
-    toast(`Boleta ${r.nr} guardada.`)
+    toast(`${r.nr} anotada en el libro.`)
   },
   'draft-save': () => keepDraft('Borrador guardado.'),
   'draft-open': b => {
@@ -403,6 +412,7 @@ const acts = {
   'supplier-close': () => { supplier = null; render() },
   'supplier-remove': async () => { const { id, name } = supplier; if (!confirm(`¿Quitar a ${name} de la lista? Sus gastos quedan.`)) return; await commit(`Proveedor quitado: ${name}`, n => { n.settings.suppliers = n.settings.suppliers.filter(x => x.id !== id) }); supplier = null; render() },
   printed: async b => { const { id } = b.dataset; await commit(r => `${r.nr || r.name}: ${r.printed ? 'impreso' : 'para imprimir'}`, n => { const r = n.entries.find(x => x.id === id); r.printed = r.printed ? '' : today(); return r }); detail(id) },
+  'month-bills': () => { const list = ledger(area).filter(r => !r.imported).reverse(); return deliver(Pdf.sheet(list), `${isTest() ? 'TEST-' : ''}${area}-${month}-Rechnungen.pdf`) },
   'print-all': async () => {
     const a = area, list = rows().filter(r => r.kind === 'sale' && r.a === a && r.d.startsWith(month) && printable(r) && !r.printed).sort((x, y) => x.nr.localeCompare(y.nr))
     if (!await deliver(Pdf.sheet(list), `${isTest() ? 'TEST-' : ''}${a}-${month}-Rechnungen.pdf`) || readOnly) return
@@ -580,7 +590,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.da
 for (const e of ['online', 'offline']) addEventListener(e, () => {
   if (!data || busy) return
   if (tab === 'sale' && sale?.step === 'review') render()
-  if (e === 'online' && drafts().length) toast('Volvió internet. Hay borradores para emitir en Inicio.')
+  if (e === 'online' && drafts().length) toast('Volvió internet. Hay borradores para anotar en Inicio.')
 })
 Store.open().then(x => lockScreen(x)).catch(() => { $('lock').innerHTML = '<h1>Buchhaltung</h1><p>No se puede guardar en este navegador. Abrila en una ventana normal, no privada.</p>' })
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js')

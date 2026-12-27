@@ -1,9 +1,10 @@
 # Buchhaltung: plan y estado
 
-Versión 0.8. Suma la boleta por voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
+Versión 0.9. El libro es la entrada y la boleta sale de cada línea. Suma la voz, los combos de mujer 1 a 4 y el de hombre a la 0.6. Objetivo: probar con diciembre de 2026 y empezar en enero de 2027.
 
 ## Cómo funciona
 
+- Se anota una sola vez en el libro, por voz o tocando. Cada línea recibe su número FR o DAL, como en la planilla, y su boleta se puede hacer en ese momento, después o todas juntas a fin de mes.
 - El teléfono es el único que hace boletas, así los números no se repiten. La computadora abre una copia y queda como consulta.
 - El número se asigna solo con internet, al emitir. Sin señal queda un borrador sin número, que no cuenta en caja ni libros. Anular también necesita internet, porque la Stornorechnung lleva número.
 - Friseur y Eventos (DJ y clases de baile) van separados: series `FR-AAAA-NNNN` y `DAL-AAAA-NNNN`, caja y banco propios. Privado es una tercera área: solo gastos, sin boletas ni caja.
@@ -35,7 +36,7 @@ Versión 0.8. Suma la boleta por voz, los combos de mujer 1 a 4 y el de hombre a
 - Formato de Kasse y Bank, y lista de Gegenkonto.
 - Cómo conservar los originales (GoBD) y las E-Rechnungen recibidas.
 
-## Límites de la 0.8
+## Límites de la 0.9
 
 - El número todavía lo calcula el teléfono: la app comprueba que haya internet, pero no hay un servicio que lo asigne. Por eso sigue valiendo un solo aparato que emite.
 - No hay sincronización: hay que guardar una copia cifrada. La app avisa si pasan 7 días.
