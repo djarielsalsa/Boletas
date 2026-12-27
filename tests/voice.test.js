@@ -8,8 +8,8 @@ test('voz: combos, servicios, cantidades y precios', () => {
   eq.deepEqual(rows('combo de hombre y combo de mujer'), [[1, 'Waschen, Herrenschnitt & Styling', 2700], [1, W + 'kurz', 4000]])
   eq.deepEqual(rows('combo 3 mujer color 60 y kur 12,50'), [[1, W + 'lang', 5000], [1, 'Färben', 6000], [1, 'Haarkur (Packung)', 1250]])
   eq.deepEqual(rows('dos cortes de niño y corte de hombre'), [[2, 'Kinderschnitt', 1500], [1, 'Herrenschnitt', 2000]])
-  eq.deepEqual(rows('Corte de mujer largo, mechas 120 euros.'), [[1, 'Damenschnitt', 5000], [1, 'Strähnen', 12000]])
-  eq.deepEqual(rows('Damenschnitt 4 färben sechzig Euro föhnen'), [[1, 'Damenschnitt', 6000], [1, 'Färben', 6000], [1, 'Föhnen', 2500]])
+  eq.deepEqual(rows('Corte de mujer largo, mechas 120 euros.'), [[1, 'Waschen, Schneiden & Föhnen – lang', 5000], [1, 'Strähnen', 12000]])
+  eq.deepEqual(rows('Damenschnitt 4 färben sechzig Euro föhnen'), [[1, 'Waschen, Schneiden & Föhnen – extra lang', 6000], [1, 'Färben', 6000], [1, 'Föhnen', 2500]])
   eq.deepEqual(rows('lavar corte de hombre y styling'), [[1, 'Waschen, Herrenschnitt & Styling', 2700]])
   eq.deepEqual(rows('color'), [[1, 'Färben', null]])
 })
@@ -51,6 +51,6 @@ test('corte en seco y combo Waschen + SCH + Fön', () => {
   for (const [t, ...want] of [
     ['Trockenschnitt', [T, null]], ['corte en seco largo', [T, 3500]], ['corte en seco corto', [T, 3000]], ['SCH 35', [T, 3500]], ['S C H 1', [T, 3000]], ['trocken schnitt extra largo, color 60', [T, 3500], ['Färben', 6000]],
     ['Waschen SCH plus Fun', [W, null]], ['waschen, sch, fön 2', [W + ' – mittellang', 4500]], ['lavado, corte y secado largo', [W + ' – lang', 5000]], ['Waschen Schneiden und Föhnen 40 euros', [W + ' – kurz', 4000]],
-    ['corte de mujer melena', ['Damenschnitt', 4500]], ['lavado, corte de hombre, peinado', ['Waschen, Herrenschnitt & Styling', 2700]]
+    ['corte de mujer melena', [W + ' – mittellang', 4500]], ['corte de mujer en seco largo', [T, 3500]], ['lavado, corte de hombre, peinado', ['Waschen, Herrenschnitt & Styling', 2700]]
   ]) eq.deepEqual(go(t), want, t)
 })

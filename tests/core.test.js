@@ -130,9 +130,9 @@ test('paquete del mes: por fecha de emisión, gastos pagados después y comproba
   eq.equal(n.sales[0].stornoOf, m.sales[0].nr); eq.deepEqual(n.costs.map(r => r.id), ['luego'])
 })
 test('precios por número y buscador de productos', () => {
-  const sch = cat.find(s => s.code === 'ds'); eq.deepEqual(sch.tiers, [4000, 4500, 5000, 6000]); eq.deepEqual(cat.find(s => s.code === 'str').tiers, [])
+  const sch = cat.find(s => s.code === 'w+sch+fön'); eq.deepEqual(sch.tiers, [4000, 4500, 5000, 6000]); eq.deepEqual(cat.find(s => s.code === 'str').tiers, [])
   eq.deepEqual(['1', '4', '5', '40', '52,50'].map(t => C.priceOf(t, sch.tiers)), [4000, 6000, 500, 4000, 5250]); eq.equal(C.priceOf('1'), 100)
-  const [x] = C.parseCodes('2ds4', cat); eq.equal(x.q, 200); eq.equal(x.u, 6000); eq.equal(C.parseCodes('ds', cat)[0].u, null); eq.equal(C.parseCodes('ds9', cat)[0].known, false)
+  const [x] = C.parseCodes('2sch2', cat); eq.equal(x.q, 200); eq.equal(x.u, 3500); eq.equal(C.parseCodes('sch', cat)[0].u, null); eq.equal(C.parseCodes('sch9', cat)[0].known, false)
   const list = ['Haarspray', 'Argan Shampoo', 'Keratin Öl'].map(name => ({ code: '', name })), names = t => C.search(list, t).map(p => p.name)
   eq.equal(names('').length, 3); eq.equal(names('sham')[0], 'Argan Shampoo'); eq.equal(names('champo')[0], 'Argan Shampoo'); eq.equal(names('ol')[0], 'Keratin Öl'); eq.deepEqual(names('zzz'), [])
 })
@@ -151,7 +151,12 @@ test('productos: suma los de la planilla sin perder los propios', () => {
 })
 test('SCH es Trockenschnitt 30/35; la lista guardada antes se pone al día sola', () => {
   const old = 'combo1 ; X ; 40\nks ; Kinderschnitt ; 15\nsch ; Damenschnitt ; ; 40 / 45 / 50 / 60 según largo\ntr ; Trockenschnitt Damen ; 35\nfön ; Föhnen ; 26\nw ; Waschen ;', now = C.upgradeCatalog(old), cat = C.parseList(now)
-  eq.deepEqual(cat.map(s => s.code), ['combo1', 'ks', 'w+sch+fön', 'sch', 'ds', 'fön', 'w']); eq.equal(cat.find(s => s.code === 'fön').u, 2600); eq.equal(C.upgradeCatalog(now), now); eq.equal(C.upgradeCatalog(C.CATALOG), C.CATALOG)
+  eq.deepEqual(cat.map(s => s.code), ['combo1', 'ks', 'w+sch+fön', 'sch', 'fön', 'w']); eq.equal(cat.find(s => s.code === 'fön').u, 2600); eq.equal(C.upgradeCatalog(now), now); eq.equal(C.upgradeCatalog(now + '\nds ; Damenschnitt ; ; 40 / 45 / 50 / 60 según largo').trim(), now); eq.equal(C.upgradeCatalog(C.CATALOG), C.CATALOG)
   const s = cat.find(x => x.code === 'sch'); eq.equal(s.name, 'Trockenschnitt'); eq.deepEqual(s.tiers, [3000, 3500]); eq.equal(C.parseCodes('sch2', cat)[0].u, 3500)
   for (const t of ['w+sch+fön', '(w,sch,fön)', 'W + SCH + Fün']) { const r = C.parseCodes(t, cat); eq.equal(r.length, 1, t); eq.equal(r[0].t, 'Waschen, Schneiden & Föhnen', t); eq.deepEqual(r[0].tiers, [4000, 4500, 5000, 6000]) }
+})
+test('combos de mujer: waschen + SCH con su largo + Fön', () => {
+  const cat = C.parseList(C.CATALOG), go = t => C.parseCodes(t, cat).map(i => [i.q / 100, i.u])
+  for (const [t, u] of [['waschen +sch kurs +Fön', 4000], ['waschen +sch Mittel +Fön', 4500], ['(waschen +sch lange +Fön)', 5000], ['waschen +sch extra lange  +Fön', 6000], ['Combo Frau 1', 4000], ['Combo Frau2', 4500], ['combo frau lange', 5000], ['combo frau extra lange', 6000], ['(w,sch,fön)', null]]) eq.deepEqual(go(t), [[1, u]], t)
+  eq.deepEqual(go('2(w,sch lang,fön)+fb'), [[2, 5000], [1, null]])
 })

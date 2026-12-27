@@ -434,7 +434,7 @@ function saleView() {
     <label>Cliente<input data-s="name" value="${esc(sale.name)}" list="clients" maxlength="80"></label><datalist id="clients">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
     ${sale.a === 'DJ' ? `<label>Dirección del cliente<textarea data-s="addr" maxlength="200">${esc(sale.addr)}</textarea></label>` : `<details${sale.addr ? ' open' : ''}><summary>Agregar dirección</summary><textarea data-s="addr" aria-label="Dirección del cliente" maxlength="200">${esc(sale.addr)}</textarea></details>`}
     <label>Fecha del servicio<input type="date" data-s="d" value="${sale.d}" max="${today()}"></label>
-    ${sale.a === 'Friseur' ? `<h2>Servicios</h2><div class="chips">${catalog().map((s, i) => ({ s, i })).sort((a, b) => !!CHIP[b.s.code] - !!CHIP[a.s.code]).map(({ s, i }) => `<button type="button" data-act="service" data-i="${i}">${esc(CHIP[s.code] || s.code)}</button>`).join('')}</div>
+    ${sale.a === 'Friseur' ? `<h2>Servicios</h2><div class="chips">${catalog().map((s, i) => ({ s, i })).filter(x => x.s.code !== 'w+sch+fön').sort((a, b) => !!CHIP[b.s.code] - !!CHIP[a.s.code]).map(({ s, i }) => `<button type="button" data-act="service" data-i="${i}">${esc(CHIP[s.code] || s.code)}</button>`).join('')}</div>
     <div class="row"><input class="grow" aria-label="Escribir códigos" placeholder="combo 1 mujer, fb+kur" data-s="codes" value="${esc(sale.codes)}" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" data-act="codes">Agregar</button></div>
     <label>Producto<input id="product" placeholder="Tocá o escribí el nombre" maxlength="60" autocorrect="off" spellcheck="false" enterkeyhint="done"></label><div id="product-list" class="list pick" hidden></div>` : '<h2>Detalle</h2>'}
     <div id="items">${sale.items.map(itemRow).join('')}</div>
@@ -612,7 +612,7 @@ function settingsView() {
     <div class="box"><h2>${s.live ? 'Boletas definitivas' : 'Modo prueba'}</h2>${s.live ? '<p>Las boletas salen con número definitivo.</p>' : `<p>Antes de pasar a boletas definitivas, probá la app y confirmá con el Steuerberater la numeración, el formato y el registro de efectivo (TSE). Las pruebas quedan aparte y no se cuentan.</p><form data-form="live"><label><input type="checkbox" required> Ya lo confirmé con el Steuerberater</label><button class="wide">Pasar a boletas definitivas</button></form>`}</div>`}
     ${linked() ? '' : `<div class="box"><h2>Este aparato</h2><p>${readOnly ? 'Solo consulta. Para ver lo último, abrí una copia nueva del teléfono.' : 'Hace boletas. Tiene que ser el único: si dos aparatos emiten, se repiten números.'}</p><button class="wide" data-act="role">${readOnly ? 'Hacer boletas en este aparato' : 'Usar solo para consulta'}</button></div>`}
     <details><summary>Historial</summary>${data.events.slice(-100).reverse().map(e => `<p class="soft">${new Date(e.at).toLocaleString('es')} · ${esc(e.text)}</p>`).join('')}</details>
-    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.20</p>`
+    <button class="wide" data-act="lock">Bloquear</button><p class="soft">Versión 0.21</p>`
 }
 
 /* ---------- Acciones ---------- */
@@ -857,7 +857,7 @@ const forms = {
 }
 const changes = {
   aloud: e => { localStorage.setItem('leer', e.checked ? 'si' : 'no'); if (!e.checked) window.speechSynthesis?.cancel() },
-  // Escribir 2 en Damenschnitt pone 45. Sin redibujar, para no perder el toque siguiente.
+  // Escribir 2 en un servicio con varios precios pone el segundo. Sin redibujar, para no perder el toque siguiente.
   tier: e => {
     const i = sale.items[e.dataset.n]
     try { i.ut = e.value = unit(Core.priceOf(e.value, i.tiers)) } catch { return }
