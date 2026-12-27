@@ -1,0 +1,101 @@
+// Recorre la app como en el teléfono, con datos ficticios. Uso: node tests/e2e.js [carpeta para capturas]
+const { chromium, devices } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), eq = require('node:assert/strict')
+const root = path.join(__dirname, '..'), shots = process.argv[2], PASS = 'clave-de-prueba'
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' }
+const server = http.createServer((q, s) => {
+  const f = path.join(root, q.url === '/' ? 'index.html' : decodeURI(q.url.split('?')[0]))
+  fs.readFile(f, (e, b) => { s.writeHead(e ? 404 : 200, { 'content-type': types[path.extname(f)] || 'text/plain' }); s.end(e ? '' : b) })
+})
+const step = m => console.log('ok  ' + m)
+;(async () => {
+  await new Promise(r => server.listen(0, r))
+  const url = `http://localhost:${server.address().port}/`, browser = await chromium.launch(), errors = []
+  const phone = async () => { const c = await browser.newContext({ ...devices['iPhone 14'], acceptDownloads: true }); c.setDefaultTimeout(8000); await c.addInitScript(() => { navigator.canShare = () => false }); return c }
+  const page = async c => { const p = await c.newPage(); p.on('pageerror', e => errors.push(e.message)); p.on('console', m => m.type() === 'error' && errors.push(m.text())); p.on('dialog', d => d.accept()); await p.goto(url); return p }
+  const shot = async (p, n) => shots && p.screenshot({ path: path.join(shots, n + '.png'), fullPage: true })
+  const save = async (p, act) => { const [d] = await Promise.all([p.waitForEvent('download'), act()]); const f = path.join(shots || fs.mkdtempSync(path.join(require('os').tmpdir(), 'b-')), d.suggestedFilename()); await d.saveAs(f); return f }
+  const tab = (p, t) => p.click(`#tabs >> text="${t}"`)
+  const text = (p, s) => p.waitForSelector(`text=${s}`)
+
+  const c1 = await phone(), p = await page(c1)
+  await p.fill('[name=pass]', PASS); await p.fill('[name=again]', PASS); await p.click('text=Empezar'); await text(p, 'No hay movimientos')
+  step('crear archivo cifrado')
+
+  await tab(p, 'Ajustes')
+  for (const k of ['Friseur', 'DJ']) {
+    await p.click(`text=Datos de ${k} para la boleta`)
+    await p.fill(`[name=address-${k}]`, `${k}\nMax Mustermann\nMusterstraße 1\n12345 Musterstadt`); await p.fill(`[name=tax-${k}]`, '00/000/00000'); await p.fill(`[name=bank-${k}]`, 'Musterbank'); await p.fill(`[name=iban-${k}]`, 'DE00 0000 0000 0000 0000 00')
+  }
+  await p.fill('[name=start-Friseur]', '166')
+  await p.click('summary:has-text("Productos")'); await p.fill('[name=products]', 'TP ; Testprodukt 200ML ; 10,00')
+  await p.click('text=Guardar ajustes'); await text(p, 'Ajustes guardados')
+  step('ajustes')
+
+  await tab(p, 'Boleta')
+  await p.fill('[data-s=name]', 'Erika Müller-Łuć'); await p.fill('[data-s=codes]', 'w+hs+st'); await p.click('[data-act=codes]')
+  await p.selectOption('[data-change=product]', '0')
+  eq.match(await p.textContent('#sum'), /^37,00\s€$/); await shot(p, '1-boleta')
+  await p.click('text=Revisar boleta'); await text(p, 'Emitir boleta'); await shot(p, '2-revisar')
+  await p.evaluate(() => { const b = document.querySelector('[data-act=issue]'); b.click(); b.click() })
+  await text(p, 'TEST-FR-' + new Date().getFullYear() + '-0001 guardada')
+  await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await text(p, '37,00 €')
+  step('27 € + 10 € con doble toque: un solo registro de 37 €')
+  await p.click('.list button'); const f1 = await save(p, () => p.click('text=PDF de la boleta')); eq.equal(fs.readFileSync(f1).subarray(0, 4).toString(), '%PDF')
+  step('PDF')
+
+  await tab(p, 'Boleta'); await p.fill('[data-s=name]', 'Kunde Zwei'); await p.fill('[data-s=codes]', 'fb+kur+2ks+(sch,fön)+3 tube fb 7.0'); await p.click('[data-act=codes]')
+  await p.click('text=Revisar boleta'); await text(p, 'Falta el precio'); step('avisa si falta un precio')
+  const prices = p.locator('[data-f=ut]'); for (const [i, v] of [[0, '80'], [1, '12,50'], [3, '55'], [4, '30']]) await prices.nth(i).fill(v)
+  await p.click('[data-act=method][data-v=Überweisung]'); await shot(p, '3-codigos'); await p.click('text=Revisar boleta'); await p.click('text=Emitir boleta'); await text(p, 'Marcar como cobrada')
+  await shot(p, '4-detalle'); const f2 = await save(p, () => p.click('text=Hoja doble')); eq.ok(f2.includes('_'))
+  step('hoja doble')
+  await p.fill('[name=c]', '100'); await p.click('text=Marcar como cobrada'); await text(p, 'Cobro guardado'); eq.equal(await p.inputValue('[name=c]'), '167,50')
+  await p.fill('[name=c]', '200'); await p.click('text=Marcar como cobrada'); await text(p, 'no puede superar')
+  await p.fill('[name=c]', '167,50'); await p.click('text=Marcar como cobrada'); await p.waitForSelector('text=Marcar como cobrada', { state: 'detached' })
+  step('cobro parcial, tope y cobro final')
+
+  await p.click('summary:has-text("Anular")'); await p.fill('[name=reason]', 'Falscher Betrag'); await p.click('button:has-text("Anular")'); await text(p, 'Anula la boleta')
+  await save(p, () => p.click('text=PDF de la boleta')); step('Storno con número propio')
+
+  await p.click('#tabs >> text="Boleta"'); await p.click('[data-act=sale-area][data-v=DJ]'); await p.fill('[data-s=name]', 'Club Muster'); await p.click('text=Agregar otro renglón')
+  await p.fill('[data-f=qt]', '2,5'); await p.fill('[data-f=t]', 'DJ Latino pro Stunde'); await p.fill('[data-f=ut]', '90'); await p.click('text=Revisar boleta'); await text(p, 'necesitan la dirección')
+  await p.fill('[data-s=addr]', 'Musterweg 2\n12345 Musterstadt'); await p.click('text=Revisar boleta'); await text(p, '225,00 €'); await p.click('text=Emitir boleta'); await text(p, 'DAL-')
+  step('DJ con horas y dirección obligatoria')
+
+  const receipt = Buffer.from('%PDF-1.4 ficticio')
+  const expense = async n => {
+    await tab(p, 'Gasto'); await p.click('[data-act=spend-area][data-v=Friseur]'); await p.setInputFiles('[type=file]', { name: n, mimeType: 'application/pdf', buffer: receipt }); await text(p, 'Listo:')
+    await p.fill('[data-g=name]', 'Lieferant'); await p.fill('[data-g=c]', '4,00'); await p.fill('[data-g=text]', 'Handschuhe')
+  }
+  await expense('beleg.pdf'); await shot(p, '5-gasto'); await p.click('text=Guardar gasto'); await text(p, 'Gasto guardado')
+  await p.click('.list button:has-text("Lieferant")'); eq.deepEqual(fs.readFileSync(await save(p, () => p.click('text=Ver comprobante'))), receipt); step('gasto con comprobante idéntico al original')
+
+  await tab(p, 'Inicio'); await shot(p, '6-inicio'); await tab(p, 'Cierre'); await text(p, 'termina con 33,00 €'); await shot(p, '7-cierre')
+  const csv = fs.readFileSync(await save(p, () => p.click('[data-act=csv][data-v=Kasse]')), 'utf8'); eq.match(csv, /"Endbestand";"";"";"";"33,00"/); await save(p, () => p.click('[data-act=book][data-v=Kasse]')); await save(p, () => p.click('[data-act=book][data-v=Bank]')); step('cierre Kasse y Bank')
+
+  const q = await page(c1); await q.fill('[name=pass]', 'equivocada-1'); await q.click('text=Entrar'); await text(q, 'La clave no es correcta')
+  await q.fill('[name=pass]', PASS); await q.click('text=Entrar'); await text(q, 'Cobrado')
+  const issue = async (x, n) => { await tab(x, 'Boleta'); await x.fill('[data-s=name]', n); await x.fill('[data-s=codes]', 'hs'); await x.click('[data-act=codes]'); await x.click('text=Revisar boleta'); await x.click('text=Emitir boleta') }
+  await issue(q, 'Ventana B'); await text(q, 'guardada'); await issue(p, 'Ventana A'); await text(p, 'Otra ventana cambió')
+  step('dos ventanas no repiten número'); await q.close()
+
+  await p.evaluate(() => navigator.serviceWorker.ready); await p.reload(); await p.waitForFunction(() => navigator.serviceWorker.controller)
+  await c1.setOffline(true); server.closeAllConnections(); await p.reload(); await p.fill('[name=pass]', PASS); await p.click('text=Entrar'); await issue(p, 'Ohne Netz'); await text(p, 'guardada'); await p.click('[data-act=pdf]'); await c1.setOffline(false)
+  step('sin internet: reinicia, emite y hace el PDF')
+
+  await tab(p, 'Ajustes'); const copy = await save(p, () => p.click('text=Guardar copia')); eq.ok(!fs.readFileSync(copy, 'utf8').includes('Kunde Zwei'))
+  const c2 = await phone(), w = await page(c2); await w.click('text=Ya tengo una copia'); await w.setInputFiles('[name=file]', copy); await w.fill('[name=pass]', 'mala-clave-xx'); await w.click('button:has-text("Abrir la copia")'); await text(w, 'no es correcta')
+  await w.fill('[name=pass]', PASS); await w.click('button:has-text("Abrir la copia")'); await text(w, 'Solo consulta'); await text(w, 'Ohne Netz')
+  await w.click('.list button:has-text("Lieferant")'); eq.deepEqual(fs.readFileSync(await save(w, () => w.click('text=Ver comprobante'))), receipt)
+  await tab(w, 'Boleta'); await w.fill('[data-s=name]', 'x'); await w.click('text=Revisar boleta'); await text(w, 'solo de consulta'); step('copia restaurada en otro aparato, que queda como consulta')
+
+  await tab(p, 'Ajustes'); await p.check('[data-form=live] input'); await p.click('button:has-text("Pasar a boletas definitivas")'); await text(p, 'número definitivo'); await issue(p, 'Echt'); await text(p, 'FR-' + new Date().getFullYear() + '-0166 guardada')
+  await tab(p, 'Inicio'); eq.equal(await p.locator('.list button').count(), 1); await shot(p, '8-definitivo'); step('definitivas: empiezan en 0166 y no cuentan las pruebas')
+
+  if (fs.existsSync(path.join(root, 'dist/Buchhaltung_0.2.html'))) {
+    const c3 = await browser.newContext({ viewport: { width: 1280, height: 800 } }), s = await c3.newPage(); s.on('pageerror', e => errors.push(e.message)); s.on('console', m => m.type() === 'error' && errors.push(m.text()))
+    await s.goto('file://' + path.join(root, 'dist/Buchhaltung_0.2.html')); await s.fill('[name=pass]', PASS); await s.fill('[name=again]', PASS); await s.click('text=Empezar'); await issue(s, 'Datei'); await text(s, 'guardada'); await save(s, () => s.click('text=PDF de la boleta')); await shot(s, '9-computadora'); step('archivo único en la computadora')
+  }
+  eq.deepEqual(errors, []); step('sin errores en la consola')
+  await browser.close(); server.close()
+})().catch(e => { console.error(e); process.exit(1) })
